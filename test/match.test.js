@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as bot from '../js/bot.js';
-import { next, retired, start, total, walkOff } from '../js/match.js';
+import { next, retired, start, tire, total, walkOff } from '../js/match.js';
 import { TEAMS } from '../js/teams.js';
 import { PEOPLE, play } from '../tools/balance.mjs';
 
@@ -13,6 +13,7 @@ test('one inning each: they bat, I bat, and it ends as soon as I am ahead', () =
   assert.equal(with_(g, { runs: 1 }).end, undefined); assert.equal(with_(g, { runs: 2 }).end, 'win'); assert.equal(with_(g, { runs: 0, outs: 3 }).end, 'lose');
   const x = with_(g, { runs: 1, outs: 3 }); assert.deepEqual([x.end, x.inning, x.top, x.half.bases, total(x)], [undefined, 2, true, [false, true, false], { them: 1, me: 1 }]);
   const y = with_(x, { outs: 3, runs: 2, batter: 5 }); assert.deepEqual([y.top, y.them, y.seen, y.half.bases], [false, 3, 9, [false, true, false]]); assert.equal(with_(y, { runs: 3 }).end, 'win');
+  assert.equal(with_(start('match', {}), { runs: 9 }).end, undefined); assert.deepEqual([with_(start('match', {}), { runs: 10 }).end, with_({ ...y, me: 0, them: 8 }, { runs: 0 }).end], ['lose', undefined], 'ten runs behind is the end');
 });
 
 test('27 in a row', () => {
@@ -26,11 +27,25 @@ test('a hit that wins the last at-bat counts one run more than they have, a home
   assert.equal(walkOff(g(2, ['1B'])).half.runs, 1); assert.equal(walkOff(g(4, ['HR'])).half.runs, 4); assert.equal(walkOff(g(3, ['2B'], 2)).half.runs, 3); assert.equal(walkOff(g(1, ['1B'], 1)).half.runs, 1); assert.equal(walkOff({ ...g(5, ['1B']), mode: 'bat' }).half.runs, 5);
 });
 
+let seed = 1; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647, many = (n, f) => { let k = 0; for (let i = 0; i < n; i++) k += f(); return k / n; };
+const [fast, curve, fork] = [[{ x: -1, y: 1 }, 0], [{ x: 1, y: -1 }, 1], [{ x: 1, y: -1 }, 2]].map(([c, i]) => bot.thrownAt(c, bot.MARKS[i]));
+
 test('a pitch he waits for is hit, another one fools him, and he learns', () => {
-  const b = bot.batter(TEAMS[0], 3), fast = bot.thrownAt({ x: -1, y: 1 }, bot.MARKS[0]), curve = bot.thrownAt({ x: 1, y: -1 }, bot.MARKS[1]); let seed = 1; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const good = (thrown, want) => { let n = 0; for (let i = 0; i < 500; i++) { const s = bot.swing(b, thrown, want, 2, rand); n += Math.abs(s.off) < .036 && s.x === thrown.x && s.y === thrown.y; } return n / 500; };
+  const b = bot.batter(TEAMS[0], 3), good = (thrown, want) => many(500, () => { const s = bot.swing(b, thrown, want, 2, [], rand); return Math.abs(s.off) < .036 && s.x === thrown.x && s.y === thrown.y; });
   assert.ok(good(fast, fast) > .55 && good(curve, curve) > .55, 'waited for: ' + good(fast, fast)); assert.ok(good(fast, curve) < .3 && good(curve, fast) < .3, 'not waited for');
-  const past = [fast, curve, fast, curve, fast]; let seen = 0; for (let i = 0; i < 400; i++) { const w = bot.guess({ contact: 5 }, 0, past, rand); seen += w.breaks && w.x === 1 && w.y === -1; } assert.ok(seen > 240, 'he knows that a curve always comes after a fast one: ' + seen);
+  const past = [fast, curve, fast, curve, fast], seen = many(400, () => { const w = bot.guess({ contact: 5 }, 0, past, rand); return w.kind === 'curve' && w.x === 1 && w.y === -1; }); assert.ok(seen > .6, 'he knows that a curve always comes after a fast one: ' + seen);
+});
+
+test('a ball off the zone: some chase it, better batters less often, and nobody for long', () => {
+  const takes = (contact, thrown, past = [], strikes = 0) => many(800, () => !bot.swing({ contact }, thrown, fast, strikes, past, rand)), wild = bot.thrownAt({ x: 1, y: -1 }, .5);
+  assert.ok(takes(1, wild) < takes(5, wild) && takes(5, fork) < takes(5, wild), 'a fork seems a strike'); assert.ok(takes(3, fork, [], 2) < takes(3, fork)); assert.ok(takes(1, fork, Array(6).fill(fork)) > .9);
+  assert.equal(many(200, () => !bot.swing({ contact: 3 }, bot.thrownAt({ x: 1, y: 1 }, bot.FULL), fast, 0, [], rand)), 0, 'nobody lets a gift go');
+});
+
+test('pitchers tire: mine loses green, theirs misses more, and a new inning gives a little back', () => {
+  let g = start('match', TEAMS[0]); for (let i = 0; i < 9; i++) g = tire(g, 1); assert.ok(Math.abs(g.left.me - .5) < 1e-9 && g.left.them === 1); for (let i = 0; i < 99; i++) g = tire(g, 1); assert.equal(g.left.me, 0);
+  g = with_({ ...g, top: false, them: 0, left: { me: .1, them: .95 } }, { outs: 3 }); assert.deepEqual(g.left, { me: .4, them: 1 }); assert.equal(tire({ ...g, top: false }, 1).left.me, .4);
+  const none = { balls: 0, strikes: 0 }, balls = (left, count = none) => many(4000, () => !!bot.throws(TEAMS[0], left, count, rand).missed); assert.ok(balls(1) < balls(0) - .15 && balls(1) < balls(1, { balls: 3, strikes: 0 }) && balls(1) > balls(1, { balls: 0, strikes: 2 })); assert.ok(balls(1) < .25);
 });
 
 test('40 teams, each with a name, a colour and four marks', () => {
@@ -44,7 +59,7 @@ test('the teams get harder with their strength, and none is hopeless or a gift (
   const good = wins('good', 5); assert.ok(good > .6 && good < .92, good);
 });
 
-test('whoever reads the batter does better than whoever throws the same pitch again and again, and the middle is not the best place for the bat', () => {
+test('whoever reads the batter does better than whoever throws the same pitch again and again, and neither the middle nor no swing at all is the best for the bat', () => {
   const strong = TEAMS.filter((t) => t.strength === 5), wins = (how) => { let w = 0; for (let i = 0; i < 900; i++) w += play('match', strong[i % strong.length], { ...PEOPLE.good, ...how }).g.end === 'win'; return w / 900; }, reads = wins({});
-  for (const how of [{ pitches: 'same fast' }, { pitches: 'same curve' }, { pitches: 'two in turn' }, { bats: 'middle' }, { bats: 'one cell' }]) assert.ok(wins(how) < reads - .05, JSON.stringify(how));
+  for (const how of [{ pitches: 'same fast' }, { pitches: 'all curves' }, { pitches: 'all changeups' }, { pitches: 'all forks' }, { pitches: 'all off' }, { pitches: 'two in turn' }, { bats: 'middle' }, { bats: 'one cell' }, { bats: 'never' }]) assert.ok(wins(how) < reads - .05, JSON.stringify(how));
 });

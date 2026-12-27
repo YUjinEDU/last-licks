@@ -1,18 +1,18 @@
 import * as bot from './bot.js';
 import { CONTACT, direct, ready, setUp, swing, take } from './direct.js';
 import { SPOTS } from './field.js';
-import { next as turn, retired, start, total, walkOff } from './match.js';
+import { W, lang } from './lang.js';
+import { next as turn, retired, start, tire, total, walkOff } from './match.js';
 import { IN_A_ROW, RUNS, atLeast, sum } from './real.js';
 import { pitch, stand } from './rules.js';
 import { Scene } from './scene.js';
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { INK, RED, apart, cellAt, draw, inks, look, mine, over, size } from './view.js';
-import { W } from './words.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const RELEASE = .72, HASTE = 1.9, FULL = .85, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s until the gauge is full; s after the plate until nobody can swing any more
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), rand = Math.random, now = () => performance.now() / 1000;
+const RELEASE = .72, HASTE = 1.9, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s after the plate until nobody can swing any more
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), rand = Math.random, called = (team) => team[lang], now = () => performance.now() / 1000;
 
 const saved = { runs: 0, row: 0, beaten: [] };                             // the best number of runs, of batters in a row, and the teams beaten so far
 for (const k in saved) try { const v = JSON.parse(localStorage.getItem('licks-' + k)); if (k === 'beaten' ? Array.isArray(v) : v > 0) saved[k] = v; } catch {}
@@ -22,9 +22,10 @@ const save = (k, v) => { saved[k] = v; try { localStorage.setItem('licks-' + k, 
 function word(text, small = '', good = false) { const e = $('word'); old = false; e.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } e.className = good ? 'good' : text ? '' : 'say'; void e.offsetWidth; e.classList.add('pop'); }
 function number(id, v, name, up) { const p = $(id), b = p.firstChild; p.hidden = v === null; p.lastChild.textContent = name; p.classList.toggle('now', up); if (b.textContent === String(v)) return; b.textContent = v; b.className = ''; void b.offsetWidth; if (v) b.className = 'up'; }
 function board() {
-  const { them, me } = total(g), { outs, strikes, book } = g.half;
-  number('them', g.mode === 'match' ? them : null, g.team?.ko ?? '', g.top); number('me', g.mode === 'pitch' ? retired(g) : me, { match: W.me, bat: W.runs, pitch: W.row }[g.mode], !g.top);
-  [...$('outs').children].forEach((x, i) => x.classList.toggle('on', i < outs)); [...$('strikes').children].forEach((x, i) => x.classList.toggle('on', i < strikes)); $('count').ariaLabel = W.count(outs, strikes);
+  const { them, me } = total(g), { outs, strikes, balls, book } = g.half, row = retired(g), left = Math.round(100 * g.left[g.top ? 'me' : 'them']);
+  number('them', g.mode === 'match' ? them : null, g.team ? called(g.team) : '', g.top); number('me', g.mode === 'pitch' ? row : me, { match: W.me, bat: W.runs(me), pitch: W.row(row) }[g.mode], !g.top);
+  for (const [id, k] of Object.entries({ outs, strikes, balls })) [...$(id).children].forEach((x, i) => x.classList.toggle('on', i < k));
+  $('count').ariaLabel = W.count(balls, strikes, outs) + (g.mode === 'bat' ? '' : ', ' + W.strength(left)); $('left').hidden = g.mode === 'bat'; $('left').className = g.top ? 'mine' : ''; $('left').style.setProperty('--left', left + '%');
   $('book').textContent = book.slice(-10).join('  ');
 }
 
@@ -40,7 +41,7 @@ function begin(kind, team) {
   sound.wake(); if ($('sound').ariaPressed !== 'true') sound.sleep();
   document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.add('live');
   const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
-  board(); pause(...(kind === 'match' ? W.first(team.ko) : W[kind]));
+  board(); pause(...(kind === 'match' ? W.first(called(team)) : W[kind]));
 }
 function pause(title, small) {
   [inks.field, inks.bat] = g.top ? colours : [...colours].reverse(); if (g.mode === 'bat') [inks.field, inks.bat] = [INK, RED];
@@ -55,16 +56,16 @@ function next(t) {
   const was = g; g = turn(g);
   if (g.end) return finish();
   if (g.top !== was.top || g.inning !== was.inning && g.mode === 'match') return pause(...(g.top ? W.extra : W.mine(g.them + 1 - g.me)));
-  const { half } = g, before = mode === 'break' ? null : scene, beforeT = before && (live ? CONTACT + (t - t0) * HASTE : t - t0), same = before && !live && half.strikes > 0;
+  const { half } = g, before = mode === 'break' ? null : scene, beforeT = before && (live ? CONTACT + (t - t0) * HASTE : t - t0), same = before && !live && half.strikes + half.balls > 0;
   Object.assign(SPOTS, stand(HOME, half.batter, salt + g.inning * 40)); live = false; swung = null; old = true; board();
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1])); breathe(); if (before) scene.follow(before, beforeT, same);
   if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
     const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
-    return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || tell('read', 2) || tell(matchMedia('(hover: hover)').matches ? 'keys' : 'where', 1));
+    return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || g.left.me < .5 && tell('tired', 1) || tell('read', 1) || tell('others', 1) || tell('yellow', 1) || tell(matchMedia('(hover: hover)').matches ? 'keys' : 'where', 1));
   }
-  const n = half.batter, bent = thrown?.breaks; thrown = g.mode === 'bat' ? bot.quicker(n, rand) : bot.throws(g.team, n, rand); cross = RELEASE + thrown.travel; mode = 'pitch';
+  const bent = ['slider', 'curve'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand); cross = RELEASE + thrown.travel; mode = 'pitch';
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
-  say(t, before, tell('bats', 2) || tell('cell', 1) || bent && tell('breaks', 1) || tell('ring', 1) || tell('middle', 1));
+  say(t, before, tell('swings', 2) || tell('cell', 1) || thrown.missed && tell('outside', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
 }
 /** Starts the clock of a pitch. If there is something to say, everybody waits until the last word has been read. */
 function say(t, before, text) { hint = text; t0 = t; if (text) before ? t0 += .8 : word('', text); }
@@ -78,12 +79,12 @@ function fly(leaves) {
 }
 function hold(s) {
   mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3));
-  scene.players[1].pose(s, s + FULL, { lean: -.4, bend: -.5, tall: 1.14, ry: .16 }, 'out');
+  scene.players[1].pose(s, s + bot.FULL, { lean: -.4, bend: -.5, tall: 1.14, ry: .16 }, 'out');
 }
 function release(s, h) {
-  const leaves = s + .14, p = scene.players[1]; thrown = bot.thrownAt(thrown, h); cross = leaves + thrown.travel; $('word').textContent = '';
+  const leaves = s + .14, p = scene.players[1]; thrown = bot.thrownAt(thrown, h, g.left.me); cross = leaves + thrown.travel; $('word').textContent = '';
   p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
-  swung = bot.swing(want.who, thrown, want, g.half.strikes, rand); if (swung) bring(cross + swung.off); mode = 'pitch'; sound.play.whiff(.5);
+  swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand); if (swung) bring(cross + swung.off); mode = 'pitch'; sound.play.whiff(.5);
 }
 /** The bat comes round to its cell. */
 const bring = (t) => swing(scene, t, over(swung));
@@ -97,35 +98,35 @@ function press(t, at) {
   if (mode !== 'pitch' || g.top || s < RELEASE + .12) return;              // the ball is still in the pitcher's hand: only the bat moves
   swung = { off: s - cross, ...cell }; settle(s);                         // what you see is what counts: press when the ball is over the plate
 }
-function lift(t) { soon = null; if (mode === 'hold') release(t - t0, clamp((t - t0 - down) / FULL)); }
+function lift(t) { soon = null; if (mode !== 'hold') return; const h = t - t0 - down; if (h >= bot.TAP) return release(t - t0, h); drop(); word('', W.tap); }
 /** The button is up again, but nothing is thrown. */
 function drop() { soon = null; finger = null; if (mode === 'hold') { mode = 'aim'; scene.players[1].rest(now() - t0); } }
 
 /** The swing meets the ball, misses it, or never comes. s: now, on the clock of this pitch. */
 function settle(s) {
   const field = g.top, before = g.half.runs, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team) });
-  g = walkOff({ ...g, half: r.half }); if (field) past.push(bot.remember(thrown, want));
-  const why = !field && !swung && tell('look') || (thrown.slip ? W.slipped[thrown.slip] : W.why(thrown, swung, field));
+  g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost); if (field) past.push(bot.remember(thrown, want));
+  const why = !field && !swung && !thrown.ball && tell('look') || (thrown.slip ? W.slipped : W.why(thrown, swung, field));
   if (!field && swung) bring(s + .08);
   if (!r.play) {                                  // nothing in play
     mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
     if (r.ball.type === 'foul') { const a = r.ball.turn * Math.PI / 180; scene.fly(s, s + .7, [Math.sin(a) * 190, Math.cos(a) * 190], { arc: 60, leaves: true }); scene.gone = s + .7; sound.play.crack(0); }
     else { if (swung) sound.play.whiff(); sound.play.glove(Math.max(0, cross + .15 - s)); }
-    word(r.out ? W.k : r.ball.type === 'foul' ? W.foul : swung ? W.miss : W.strike, why, field && r.ball.type !== 'foul'); if (r.out && field) sound.play.cheer(.35);
+    word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul'); if (r.out && field) sound.play.cheer(.35);
     if (r.out) scene.players.B.pose(s + .2, s + .5, { lean: .25, bend: .5, tall: .9 });
     return board();
   }
-  // In play. The whole play is known now; the director acts it out, from the moment of contact on.
+  // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
   const kind = r.ball.type, big = kind === 'homer', at = t0 + s; look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
   // held: the ball waits while the whole swing of .14 s comes round.
-  mode = 'play'; live = true; $('word').textContent = ''; held = calm ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held; if (big) shake = t0;
-  ends = Math.min(big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
-  sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
-  const hit = W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
-  const when = hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
+  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held; if (big) shake = t0;
+  ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
+  if (r.walk) sound.play.glove(); else sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
+  const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
+  const when = r.walk ? .02 : hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
   later = { at: t0 + when, run() {
     word(!hit ? outs > 1 ? W.dp : W.out : !field ? hit : big ? W.HRagainst : W.hit(hit), [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good);
-    if (good) hit ? sound.play.cheer(big ? 1 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
+    if (good) hit ? sound.play.cheer(big ? 1 : r.walk ? .2 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
   } };
 }
 
@@ -136,10 +137,10 @@ const coming = (l) => list(l).find((t) => !saved.beaten.includes(t.id));
 function menu() {
   mode = 'menu'; g = null; $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; document.body.classList.remove('live');
   [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
-  for (const b of $('tabs').children) { b.ariaPressed = b.value === league; b.lastChild.textContent = W.beaten(beaten(b.value), list(b.value).length); }
-  const first = coming(league), go = $('go'); go.textContent = first ? W.start(first.ko) : W.all; go.disabled = !first; go.onclick = () => begin('match', first);
+  for (const b of $('tabs').children) { b.ariaPressed = b.value === league; b.firstChild.textContent = W.league[b.value]; b.lastChild.textContent = W.beaten(beaten(b.value), list(b.value).length); }
+  const first = coming(league), go = $('go'); go.textContent = first ? W.start(called(first)) : W.all; go.disabled = !first; go.onclick = () => begin('match', first);
   $('teams').replaceChildren(...list(league).map((t) => {
-    const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small'), won = saved.beaten.includes(t.id); b.type = 'button'; b.textContent = t.ko; s.textContent = '●'.repeat(t.strength) + '○'.repeat(5 - t.strength); s.ariaLabel = W.power(t.strength); b.append(s);
+    const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small'), won = saved.beaten.includes(t.id); b.type = 'button'; b.textContent = called(t); s.textContent = '●'.repeat(t.strength) + '○'.repeat(5 - t.strength); s.ariaLabel = W.power(t.strength); b.append(s);
     b.style.setProperty('--c', t.color); b.classList.toggle('won', won); if (won) b.ariaDescription = W.won; b.onclick = () => begin('match', t); li.append(b); return li;
   }));
   const [bat, throwing] = $('solo').children; bat.lastChild.textContent = W.batBest(saved.runs); throwing.lastChild.textContent = W.pitchBest(saved.row);
@@ -158,7 +159,7 @@ function finish() {
   mode = 'menu'; opened = now(); $('word').textContent = ''; document.body.classList.remove('live');
   if (g.mode === 'match') {
     const won = g.end === 'win', { team } = g, then = won ? coming(team.league) : team;
-    put(won ? W.win : W.lose, `${team.ko} ${them} : ${me} ${W.me}`, `${team.ko}: ${team.factKo}`, won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(then.ko) : W.again, () => then ? begin('match', then) : menu());
+    put(won ? W.win : W.lose, `${called(team)} ${them} : ${me} ${W.me}`, `${called(team)}: ${team[lang === 'ko' ? 'factKo' : 'factEn']}`, g.called ? W.called : won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(called(then)) : W.again, () => then ? begin('match', then) : menu());
   } else {
     const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW;
     put(bat ? W.score(r) : W.pitchTitle(r), '', (bat ? W.batSaid : W.pitchSaid)(r, atLeast(real, r), sum(real)), record ? W.record : bat ? W.batBest(saved.runs) : W.pitchBest(saved.row), W.again, () => begin(g.mode));
@@ -180,7 +181,7 @@ function plate(s) {
   const alpha = 1 - 2 * shot, way = mode === 'pitch' ? (s - RELEASE) / thrown?.travel : 1;
   if (!g.top) return { alpha, bat: swung ?? cell, ball: way < thrown.shows ? null : way < bot.TURNS ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
-  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, ...mode === 'hold' && { full: (s - down) / FULL } };
+  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, high: (mode === 'hold' ? thrown : cell).y > 0, left: g.left.me } };
 }
 function frame() {
   requestAnimationFrame(frame); if (away !== null && mode !== 'menu') return;
@@ -188,7 +189,7 @@ function frame() {
   if (later && t >= later.at) { const l = later; later = null; l.run(); }
   if (old && s > (hint ? 0 : .5)) { old = false; word('', hint); }
   if (mode === 'aim' && soon) { if (soon.x) cell = soon; if (s >= .35) hold(s); }
-  if (mode === 'hold' && s - down >= FULL) release(down + FULL, 1);
+  if (mode === 'hold' && s - down >= bot.FULL) release(down + bot.FULL, bot.FULL);
   const due = cross + (g?.top && swung ? swung.off : LATE);
   if (mode === 'pitch' && s >= due) settle(due); else if (['play', 'gone', 'break'].includes(mode) && s > ends) next(t);
   s = t - t0; const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>야구 도장깨기</title>
-<meta name="description" content="칸을 골라 던지고 칸을 골라 치는 한 이닝짜리 야구. 한국 10개 팀과 북미 30개 팀을 하나씩 이겨 보세요.">
-<meta property="og:title" content="야구 도장깨기 / Last Licks">
-<meta property="og:description" content="칸을 골라 던지고 칸을 골라 치는 한 이닝짜리 야구.">
+<title>야구 도장깨기 / Last Licks</title>
+<meta name="description" content="One inning of baseball in the browser: pick a corner to pitch, pick a corner to swing, and beat 40 teams one by one. 칸을 골라 던지고 칸을 골라 치는 한 이닝짜리 야구.">
+<meta property="og:title" content="Last Licks / 야구 도장깨기">
+<meta property="og:description" content="One inning of baseball against 40 teams. 칸을 골라 던지고 칸을 골라 치는 한 이닝짜리 야구.">
 <meta property="og:image" content="https://yujinedu.github.io/last-licks/media/last-licks.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 27V5h9a6 6 0 0 1 0 12H9m8 0 7 10' fill='none' stroke='%23bf241b' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -15,27 +15,27 @@
 <body>
 <canvas id="field" aria-hidden="true"></canvas>
 <div id="score"><p id="them"><b>0</b><span></span></p><p id="me"><b>0</b><span></span></p></div>
-<div id="count" role="img"><p id="outs"><i>×</i><i>×</i><i>×</i></p><p id="strikes"><i></i><i></i></p></div>
+<div id="count" role="img"><p id="outs"><i>×</i><i>×</i><i>×</i></p><p class="dots"><b>B</b><span id="balls"><i></i><i></i><i></i></span> <b>S</b><span id="strikes"><i></i><i></i></span></p><p id="left"><span data-t="left"></span><i></i></p></div>
 <p id="word" role="status"></p>
 <p id="book"></p>
 <main id="menu">
-  <h1>야구 도장깨기</h1>
-  <p id="how">딱 한 이닝. 칸을 골라 던지고, 칸을 골라 칩니다.</p>
-  <div id="tabs" role="group" aria-label="리그"><button type="button" value="KBO">한국 <small></small></button><button type="button" value="MLB">북미 <small></small></button></div>
+  <h1 data-t="title"></h1>
+  <p id="how" data-t="how"></p>
+  <div id="tabs"><button type="button" value="KBO"><span></span> <small></small></button><button type="button" value="MLB"><span></span> <small></small></button></div>
   <button id="go" type="button"></button>
-  <div id="solo"><button type="button" value="bat">타자 도전<small></small></button><button type="button" value="pitch">투수 도전<small></small></button></div>
+  <div id="solo"><button type="button" value="bat"><span data-t="bats"></span><small></small></button><button type="button" value="pitch"><span data-t="pitches"></span><small></small></button></div>
   <ul id="teams"></ul>
   <footer>
-    <p>팀의 힘은 2026년 기록에서, 도전에서 견주는 숫자는 1981년부터 2012년 사이 여섯 해의 북미 정규시즌 경기 13,214개에서 왔어요. 경기는 여러분이 만드는 것이고, 구단과는 관계가 없어요.</p>
+    <p data-t="about"></p>
     <p lang="en">The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at "www.retrosheet.org".</p>
   </footer>
 </main>
 <section id="card" aria-labelledby="result" hidden>
   <h2 id="result"></h2><p id="line"></p><p id="say"></p><p id="tip"></p>
-  <button id="more" type="button" aria-describedby="result line say tip"></button><button id="back" type="button">팀 고르기</button>
+  <button id="more" type="button" aria-describedby="result line say tip"></button><button id="back" type="button" data-t="choose"></button>
   <p id="keys"></p>
 </section>
-<nav><button id="quit" type="button">그만하기</button><button id="sound" type="button" aria-pressed="true">소리 켜짐</button></nav>
+<nav><button id="quit" type="button" data-t="quit"></button><button id="sound" type="button" aria-pressed="true" data-t="soundOn"></button><a id="lang" href="?lang=ko"></a></nav>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // What a swing does. Where the pitch is, where the bat is and the moment of the swing decide everything: there is no chance in here.
 // The strike zone has four cells. x: -1 inside, 1 outside. y: 1 high, -1 low. 0 and 0 is the middle: a pitch there can be reached from every cell,
-// a bat there reaches every cell but has no power. Angles are degrees from straightaway center, minus is left field. Feet as in field.js, times in seconds.
+// a bat there reaches every cell but has no power. A pitch with ball: true ends just off the zone, beyond its cell. Angles are degrees from straightaway center, minus is left field. Feet as in field.js, times in seconds.
 import { readEvent } from './play.js';
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
@@ -14,13 +14,15 @@ export const wrong = (bat, thrown) => ({ x: bat.x * thrown.x < 0, y: bat.y * thr
 
 /** What the bat does to the ball. off: seconds late (+) or early (-) against the ball crossing the plate. bat, thrown: { x, y }. */
 export function meet(off, bat, thrown, homer = HOMER) {
-  const w = wrong(bat, thrown), turn = off * TURN + thrown.x * PULL, by = Math.abs(off) + (!bat.x && thrown.x ? 0.022 : 0);
-  if (w.x && w.y || Math.abs(off) > MISS || w.y && by > SOLID) return { type: 'miss' };
+  if (thrown.ball) homer = -1;                    // nobody hits a ball off the zone out of the park
+  const w = wrong(bat, thrown), turn = off * TURN + thrown.x * PULL, by = Math.abs(off) + (!bat.x && thrown.x ? 0.022 : 0) + (thrown.ball ? 0.03 : 0);
+  if (w.x && w.y || Math.abs(off) > (thrown.ball ? MISS / 2 : MISS) || w.y && by > SOLID) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
   if (w.y > 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
   if (w.y < 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
   if (w.x) return by <= HOMER ? { type: 'line', turn, feet: 215 } : off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };         // off the end or the handle
   if (by <= homer) return { type: 'homer', turn, feet: 440 };
+  homer = Math.max(0, homer);
   // Too early: on top of the ball, it stays low. Too late: under it, it goes up.
   if (by <= SOLID) return off < 0 ? { type: 'line', turn, feet: mix(290, 215, (by - homer) / (SOLID - homer)) } : { type: 'fly', turn, feet: mix(345, 285, (by - homer) / (SOLID - homer)) };
   if (by <= FAIR) return off < 0 ? { type: 'ground', turn, hard: true } : { type: 'fly', turn, feet: mix(270, 185, (by - SOLID) / (FAIR - SOLID)) };
@@ -67,16 +69,21 @@ export function after({ outs, bases, runs, ...rest }, play) {
   for (const { runner } of play.outs) if (runner !== 'B') next[runner - 1] = false;
   for (const { from } of play.moves) if (from !== 'B') next[from - 1] = false;
   for (const { to } of play.moves) if (to === 'H') runs++; else next[to - 1] = true;
-  return { ...rest, outs: outs + play.outs.length, bases: next, runs, strikes: 0 };
+  return { ...rest, outs: outs + play.outs.length, bases: next, runs, strikes: 0, balls: 0 };
 }
 
 /** One pitch: the half-inning before, the swing { off, x, y } (null: none), where the pitch was, where the fielders stand. */
 export function pitch(half, swing, thrown, spots, { homer, glove } = {}) {
-  const ball = swing ? meet(swing.off, swing, thrown, homer) : { type: 'looked' };
+  const ball = swing ? meet(swing.off, swing, thrown, homer) : { type: thrown.ball ? 'ball' : 'looked' };
+  if (ball.type === 'ball') {
+    if (half.balls < 3) return { ball, half: { ...half, balls: half.balls + 1 } };
+    const [one, two, three] = half.bases, forced = [one && two && three && '3-H', one && two && '2-3', one && '1-2'].filter(Boolean).join(';'), code = 'W' + (forced && '.' + forced), play = readEvent(code);
+    return { ball, code, short: 'BB', walk: true, play: { ...play, needs: [1, 2, 3].filter((b) => half.bases[b - 1]) }, half: { ...after(half, play), batter: half.batter + 1, book: [...half.book, 'BB'] } };
+  }
   if (['looked', 'miss', 'foul'].includes(ball.type)) {
     const strikes = ball.type === 'foul' ? Math.min(2, half.strikes + 1) : half.strikes + 1;
     if (strikes < 3) return { ball, half: { ...half, strikes } };
-    return { ball, half: { ...half, strikes: 0, outs: half.outs + 1, batter: half.batter + 1, book: [...half.book, 'K'] }, out: true };
+    return { ball, half: { ...half, strikes: 0, balls: 0, outs: half.outs + 1, batter: half.batter + 1, book: [...half.book, 'K'] }, out: true };
   }
   const got = ball.type === 'homer' ? { spot: at(ball.turn, 300) } : field(ball, spots, glove), [code, short] = score(ball, got, half), play = readEvent(code);
   if (!play.ok) throw new Error(code);

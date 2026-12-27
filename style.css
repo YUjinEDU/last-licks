@@ -11,19 +11,21 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 
 #score { position: fixed; left: 24px; top: 14px; line-height: 1; font-size: 26px; }
 #score p { display: flex; width: fit-content; align-items: baseline; gap: 12px; color: var(--me); padding-bottom: 4px; border-bottom: 5px solid transparent; } #score p.now { border-color: currentColor; } #score #them { color: var(--them); }
-#score b { min-width: .62em; font-size: clamp(54px, 9.5vh, 96px); font-weight: 800; font-variant-numeric: tabular-nums; } #score #them[hidden] + p { border: 0; } #score #them[hidden] + p b { font-size: clamp(76px, 13vh, 130px); }
+#score span, #count { paint-order: stroke; -webkit-text-stroke: 6px var(--paper); } #score b { min-width: .62em; font-size: clamp(54px, 9.5vh, 96px); font-weight: 800; font-variant-numeric: tabular-nums; } #score #them[hidden] + p { border: 0; } #score #them[hidden] + p b { font-size: clamp(76px, 13vh, 130px); }
 #score b.up { animation: up .5s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes up { 0% { transform: scale(1.7) rotate(-6deg); } }
 #count { position: fixed; right: 24px; top: 20px; text-align: right; }
 #outs { font-size: 58px; line-height: .8; font-weight: 800; letter-spacing: 4px; } #outs i { font-style: normal; opacity: .16; } #outs i.on { opacity: 1; color: var(--red); display: inline-block; animation: up .35s; }
-#strikes { margin-top: 12px; height: 16px; } #strikes i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--ink); margin-left: 7px; } #strikes i.on { background: var(--ink); }
+.dots { margin-top: 12px; height: 16px; font-size: 18px; line-height: 16px; white-space: nowrap; } .dots b { margin-left: 8px; } .dots i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--ink); margin-left: 5px; vertical-align: top; } .dots i.on { background: var(--ink); } #balls i.on { background: #f2c14b; }
+#left { margin-top: 10px; font-size: 14px; line-height: 14px; color: var(--them); } #left.mine { color: var(--me); } #left i { display: inline-block; width: 84px; height: 12px; margin-left: 7px; vertical-align: top; border: 3px solid; border-radius: 7px; background: linear-gradient(currentColor, currentColor) no-repeat 0 0 / var(--left, 100%) 100%; }
 #word { position: fixed; left: 24px; bottom: 84px; max-width: 36vw; font-size: clamp(40px, 10vmin, 104px); transform-origin: 0 100%; line-height: 1.05; font-weight: 800; paint-order: stroke; -webkit-text-stroke: 12px var(--paper); pointer-events: none; }
 #word small { display: block; margin-top: .25em; font-size: clamp(19px, 3.2vmin, 28px); line-height: 1.25; -webkit-text-stroke-width: 7px; font-weight: 700; }
 #word.say small { font-size: clamp(24px, 4.4vmin, 40px); }
+#word.say:lang(en) small { font-size: clamp(20px, 4vmin, 40px); }
 #word.good { color: var(--red); } #word.pop { animation: pop .32s cubic-bezier(.2, 1.5, .4, 1); }
 @keyframes pop { 0% { transform: scale(.4); } }
 #book { position: fixed; left: 24px; right: 230px; bottom: 16px; font-size: 20px; font-weight: 700; }
-nav { position: fixed; right: 16px; bottom: 12px; } nav button { min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+nav { position: fixed; right: 16px; bottom: 12px; } nav :is(button, a) { display: inline-block; min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font-size: 15px; line-height: 44px; text-decoration: underline; text-underline-offset: 4px; } .live #lang { display: none; }
 body:not(.live) :is(#score, #count, #book, #quit) { display: none; }
 
 #menu, #card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-height: calc(100dvh - 24px); overflow-y: auto; background: #fff; border: 6px solid var(--ink); border-radius: 26px; text-align: center; }
@@ -42,6 +44,6 @@ h2 { font-size: clamp(38px, 9vmin, 60px); line-height: 1.1; font-weight: 800; } 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @media (max-aspect-ratio: 3/4) {                /* the same line as in view.js */
   #score { left: 14px; top: 10px; font-size: 18px; } #score b { font-size: 46px; } #count { right: 16px; top: 14px; } #word { left: 12px; right: 12px; top: 116px; bottom: auto; max-width: none; text-align: center; transform-origin: 50% 50%; } #book { left: 16px; bottom: 58px; right: 16px; font-size: 17px; }
-  #menu { padding: 16px 14px 12px; border-width: 5px; } #how { font-size: 16px; } #teams { grid-template-columns: repeat(3, 1fr); } #teams button { min-height: 50px; } #card { padding: 20px 18px 14px; }
+  #menu { padding: 16px 14px 12px; border-width: 5px; } #how { font-size: 16px; } #tabs:lang(en) button { font-size: 16px; padding: 0 2px; } #teams { grid-template-columns: repeat(3, 1fr); } #teams button { min-height: 50px; } #card { padding: 20px 18px 14px; }
 }
-@media (max-height: 520px) { #menu { padding-top: 8px; } h1 { font-size: 32px; } #how { margin-top: 0; font-size: 15px; } #tabs, #teams, #solo, #go { margin-top: 7px; } #tabs button { min-height: 44px; } #go { min-height: 46px; font-size: 22px; } #solo button { min-height: 48px; } #score { font-size: 16px; } #score b { font-size: 42px; } #card { padding: 12px 20px 8px; } #more { min-height: 48px; margin-top: 8px; } #say, #tip { font-size: 16px; margin-top: 4px; } #word { bottom: 44px; } }
+@media (max-height: 520px) { #menu { padding-top: 8px; } h1 { font-size: 32px; } #how { margin-top: 0; font-size: 15px; } #tabs, #teams, #solo, #go { margin-top: 7px; } #tabs button { min-height: 44px; } #go { min-height: 46px; font-size: 22px; } #solo button { min-height: 48px; } #score { font-size: 16px; } #score b { font-size: 42px; } #card { padding: 12px 20px 8px; } #more { min-height: 48px; margin-top: 8px; } #say, #tip { font-size: 16px; margin-top: 4px; } #word { bottom: 44px; } #count { top: 12px; } #outs { font-size: 38px; } .dots { margin-top: 8px; height: 12px; font-size: 14px; line-height: 12px; } .dots i { width: 12px; height: 12px; } #left { margin-top: 7px; } #left span { display: none; } }

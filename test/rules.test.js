@@ -4,10 +4,10 @@ import { CAMERAS, SPOTS } from '../js/field.js';
 import { direct } from '../js/direct.js';
 import { fresh } from '../js/match.js';
 import { IN_A_ROW, RUNS, atLeast, sum } from '../js/real.js';
-import { GOOD, MARKS, seems, thrownAt } from '../js/bot.js';
+import { CHOICE, FULL, KINDS, MARKS, green, place, seems, thrownAt } from '../js/bot.js';
 import { meet, pitch, stand } from '../js/rules.js';
 import { Scene } from '../js/scene.js';
-import { W } from '../js/words.js';
+import { words } from '../js/words.js';
 
 const BASES = Array.from({ length: 8 }, (_, i) => [1, 2, 4].map((b) => !!(i & b)));
 const on = (bases) => bases.filter(Boolean).length;
@@ -42,26 +42,53 @@ test('three strikes are out, a foul is never the third', () => {
   assert.deepEqual([h.strikes, h.outs], [2, 0]); h = pitch(h, null, MIDDLE, SPOTS).half; assert.deepEqual([h.strikes, h.outs, h.book], [0, 1, ['K']]);
 });
 
+test('four balls are a walk: only the runners who have to move do, and it can be acted out', () => {
+  const low = { ...CELLS[2], ball: true };
+  for (const bases of BASES) {
+    let h = { ...fresh(bases), strikes: 2 }, r; for (let i = 0; i < 4; i++) { assert.equal(h.balls, i); r = pitch(h, null, low, SPOTS); h = r.half; }
+    const [a, b, c] = bases, full = a && b && c; assert.deepEqual([h.bases, h.runs, h.outs, h.balls, h.strikes, h.batter, h.book], [[true, a || b, a && b || c], +full, 0, 0, 0, 2, ['BB']], bases.join());
+    const s = direct(r.play, 'wide'); assert.ok(r.walk && s.end < 12 && s.frame(s.end).every((x) => !/NaN/.test(x.d)));
+  }
+  let h = { ...fresh(), balls: 3 }; assert.equal(pitch(h, null, CELLS[0], SPOTS).half.balls, 3); h = pitch({ ...h, strikes: 2 }, null, CELLS[0], SPOTS).half; assert.deepEqual([h.balls, h.outs], [0, 1]); assert.equal(pitch({ ...fresh(), balls: 3 }, swing(0, CELLS[0]), CELLS[0], SPOTS).half.balls, 0);
+});
+
+test('a swing at a ball off the zone is never a home run, not even with a bigger room for one', () => {
+  for (const c of CELLS.slice(0, 4)) for (const bat of CELLS) for (const homer of [.02, undefined]) { const kinds = new Set(); for (let off = -.12; off <= .12; off += .002) kinds.add(meet(off, bat, { ...c, ball: true }, homer).type); assert.ok(!kinds.has('homer') && kinds.has('miss')); }
+});
+
 test('better gloves catch more, and the fielders stand where they should for the first two batters', () => {
   const outs = (glove) => { let n = 0; for (let off = -.09; off < .09; off += .001) for (let b = 1; b < 30; b++) n += pitch(fresh(), swing(off, MIDDLE), MIDDLE, stand(SPOTS, b, 5), { glove }).half.outs; return n; };
   assert.ok(outs(.92) < outs(1) && outs(1) < outs(1.08)); assert.deepEqual(stand(SPOTS, 2, 9), Object.fromEntries(Object.entries(SPOTS)));
 });
 
-test('the gauge: at its two marks the ball goes where it was sent, between them and at the end it slips to the middle', () => {
-  const [fast, slow] = MARKS.map((h) => thrownAt(CELLS[2], h)); assert.deepEqual([fast.x, fast.y, fast.breaks, slow.x, slow.y, slow.breaks], [-1, -1, false, -1, -1, true]); assert.ok(slow.travel > fast.travel);
-  for (const h of [0, (MARKS[0] + MARKS[1]) / 2, 1]) assert.deepEqual([!!thrownAt(CELLS[2], h).slip, thrownAt(CELLS[2], h).x], [true, 0], h);
-  assert.deepEqual([MARKS[0] - GOOD - .01, MARKS[0] - GOOD + .01, MARKS[1] + GOOD - .01, MARKS[1] + GOOD + .01].map((h) => thrownAt(CELLS[2], h).slip), ['early', undefined, undefined, 'late'], 'the green on the gauge is what counts');
+test('the gauge: at its three marks the ball goes where it was sent, between them it misses the zone, at the end it hangs in the middle', () => {
+  for (const c of CELLS.slice(0, 4)) MARKS.forEach((m, i) => { const t = thrownAt(c, m), kind = CHOICE[c.y][i]; assert.deepEqual([t.x, t.y, t.kind, !!t.ball, !!t.missed], [c.x, c.y, kind, kind === 'fork', false]); assert.equal(t.travel, KINDS[kind].travel); });
+  for (const left of [1, .5, 0]) {
+    const g = green(left), off = (h) => !!thrownAt(CELLS[0], h, left).missed, [a, b, c] = MARKS; assert.deepEqual([a - g - .01, a - g + .01, a + g - .01, a + g + .01, b - g - .01, b - g + .01, c - g + .01, c + g - .01].map(off), [true, false, false, true, true, false, false, false], 'the green on the gauge is what counts');
+    const late = thrownAt(CELLS[0], c + g + .01, left); assert.deepEqual([late.slip, late.x, late.y], [true, 0, 0]); assert.ok(c + g < FULL);
+  }
+  assert.ok(green(0) < green(1)); assert.deepEqual(Object.keys(KINDS).sort(), [...new Set(Object.values(CHOICE).flat())].sort());
+  for (const h of [0, .5, .83]) for (const x of [-1, 1]) { const at = place(thrownAt({ x, y: 1 }, h)); assert.ok(Math.abs(at.x) > 2 || Math.abs(at.y) > 2, 'outside'); assert.ok(at.x > -2, 'never on the side of the batter, who stands in front of it'); }
 });
 
-test('a breaking ball comes from the next cell and ends in its own', () => {
-  assert.deepEqual(seems({ x: 1, y: -1, breaks: true }), { x: 1, y: 1 }); assert.deepEqual(seems({ x: 1, y: 1, breaks: true }), { x: -1, y: 1 }); assert.deepEqual(seems({ x: 1, y: -1 }), { x: 1, y: -1 });
+test('a breaking ball comes from another place and ends in its own', () => {
+  assert.deepEqual(seems({ x: 1, y: -1, kind: 'curve' }), { x: 1, y: 1 }); assert.deepEqual(seems({ x: 1, y: 1, kind: 'slider' }), { x: -1, y: 1 }); assert.deepEqual(seems({ x: 1, y: -1, kind: 'fast' }), { x: 1, y: -1 });
+  const fork = thrownAt(CELLS[2], MARKS[2]); assert.deepEqual(seems(fork), CELLS[2]); assert.ok(place(fork).y < -2); const wild = thrownAt(CELLS[2], .5); assert.deepEqual(seems(wild), place(wild));
   const s = new Scene('wide'), at = (bend, u) => { s.ball.length = 1; s.fly(0, 1, [0, 2], { bend, trail: false }); return s.ballAt(u).xy; };
   for (const u of [0, .999999]) assert.deepEqual(at([0, 50], u).map(Math.round), at(undefined, u).map(Math.round)); assert.ok(at([0, 50], .6)[1] < at(undefined, .6)[1] - 20);
 });
 
 test('the words say what happened', () => {
-  const curve = { x: 1, y: -1, breaks: true };
-  assert.match(W.why(curve, { off: 0, x: 1, y: 1 }), /커브.*아래/); assert.match(W.why(curve, { off: .05, x: 1, y: -1 }), /커브.*늦었/); assert.match(W.why({ x: -1, y: 1, breaks: true }, { off: 0, x: 1, y: 1 }), /슬라이더.*왼쪽/); assert.match(W.why({ x: 1, y: 1 }, null, true), /직구.*꼼짝/);
+  const { why } = words.ko, curve = { x: 1, y: -1, kind: 'curve' };
+  assert.match(why(curve, { off: 0, x: 1, y: 1 }), /커브.*아래/); assert.match(why(curve, { off: .05, x: 1, y: -1 }), /커브.*늦었/); assert.match(why({ x: -1, y: 1, kind: 'slider' }, { off: 0, x: 1, y: 1 }), /슬라이더.*왼쪽/); assert.match(why({ x: 1, y: 1, kind: 'fast' }, null, true), /직구.*꼼짝/);
+  assert.match(why({ x: 1, y: -1, kind: 'fork', ball: true }, { off: 0, x: 1, y: -1 }), /포크볼.*떨어지는 볼/); assert.match(words.en.why({ ...curve, ball: true, missed: true }, null), /Curve.*Good eye/);
+});
+
+test('both languages say the same things, and no word of one is in the other', () => {
+  const shape = (v) => typeof v === 'function' ? 'function' : Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : typeof v;
+  assert.deepEqual(shape(words.en), shape(words.ko)); assert.doesNotMatch(words.en + JSON.stringify(words.en) + Object.values(words.en).filter((f) => typeof f === 'function'), /[가-힣]/);
+  const { en } = words; assert.deepEqual([en.score(0), en.score(1), en.score(2), en.scored(1), en.runs(1), en.count(1, 2, 0)], ['0 runs', '1 run', '2 runs', '1 run!', 'run', '1 ball, 2 strikes, 0 outs']);
+  for (const W of Object.values(words)) for (const r of [0, 1, 5, 12, 13, 14, 27]) for (const said of [W.batSaid(r, atLeast(RUNS, r), sum(RUNS)), W.pitchSaid(r, atLeast(IN_A_ROW, r), sum(IN_A_ROW))]) assert.doesNotMatch(said, /undefined|NaN/);
 });
 
 test('the bat goes round from the catcher over the plate to the pitcher, and never back', () => {
