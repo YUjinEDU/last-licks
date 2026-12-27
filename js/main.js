@@ -1,0 +1,224 @@
+import * as bot from './bot.js';
+import { CONTACT, direct, ready, setUp, swing, take } from './direct.js';
+import { SPOTS } from './field.js';
+import { next as turn, retired, start, total, walkOff } from './match.js';
+import { IN_A_ROW, RUNS, atLeast, sum } from './real.js';
+import { pitch, stand } from './rules.js';
+import { Scene } from './scene.js';
+import * as sound from './sound.js';
+import { TEAMS } from './teams.js';
+import { INK, RED, apart, cellAt, draw, inks, look, mine, over, size } from './view.js';
+import { W } from './words.js';
+
+const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const RELEASE = .72, HASTE = 1.9, FULL = .85, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s until the gauge is full; s after the plate until nobody can swing any more
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), rand = Math.random, now = () => performance.now() / 1000;
+
+const saved = { runs: 0, row: 0, beaten: [] };                             // the best number of runs, of batters in a row, and the teams beaten so far
+for (const k in saved) try { const v = JSON.parse(localStorage.getItem('licks-' + k)); if (k === 'beaten' ? Array.isArray(v) : v > 0) saved[k] = v; } catch {}
+const save = (k, v) => { saved[k] = v; try { localStorage.setItem('licks-' + k, JSON.stringify(v)); } catch {} };
+
+// ------------------------------------------------------------------ the words on the field
+function word(text, small = '', good = false) { const e = $('word'); old = false; e.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } e.className = good ? 'good' : text ? '' : 'say'; void e.offsetWidth; e.classList.add('pop'); }
+function number(id, v, name, up) { const p = $(id), b = p.firstChild; p.hidden = v === null; p.lastChild.textContent = name; p.classList.toggle('now', up); if (b.textContent === String(v)) return; b.textContent = v; b.className = ''; void b.offsetWidth; if (v) b.className = 'up'; }
+function board() {
+  const { them, me } = total(g), { outs, strikes, book } = g.half;
+  number('them', g.mode === 'match' ? them : null, g.team?.ko ?? '', g.top); number('me', g.mode === 'pitch' ? retired(g) : me, { match: W.me, bat: W.runs, pitch: W.row }[g.mode], !g.top);
+  [...$('outs').children].forEach((x, i) => x.classList.toggle('on', i < outs)); [...$('strikes').children].forEach((x, i) => x.classList.toggle('on', i < strikes)); $('count').ariaLabel = W.count(outs, strikes);
+  $('book').textContent = book.slice(-10).join('  ');
+}
+
+// ------------------------------------------------------------------ the game
+// mode: 'menu' (a card is up), 'break' (a word between two halves), 'aim' (I choose a cell), 'hold' (the button is down), 'pitch' (the ball is on its way), 'gone' (it went by), 'play'
+// soon: the cell of a press that came before its time and still lasts. hint: what to say when the last word has been read.
+// Times in a pitch are s from t0. cell: where my bat or my next pitch goes. swung: the swing { off, x, y } of whoever bats, null if there is none.
+let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
+let past = [], want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, soon = null, live = false, colours;
+const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
+
+function begin(kind, team) {
+  sound.wake(); if ($('sound').ariaPressed !== 'true') sound.sleep();
+  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.add('live');
+  const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
+  board(); pause(...(kind === 'match' ? W.first(team.ko) : W[kind]));
+}
+function pause(title, small) {
+  [inks.field, inks.bat] = g.top ? colours : [...colours].reverse(); if (g.mode === 'bat') [inks.field, inks.bat] = [INK, RED];
+  mode = 'break'; t0 = now(); ends = 1.7; cell = g.top ? { x: 1, y: -1 } : { x: 0, y: 0 }; for (const k in SPOTS) SPOTS[k] = [...HOME[k]];
+  scene = new Scene('live'); live = false; setUp(scene, [1, 2, 3].filter((b) => g.half.bases[b - 1])); breathe(); word(title, small); board();
+}
+const breathe = () => { for (const p of Object.values(scene.players)) p.breath = true; };
+
+/** The next pitch, or whatever comes instead of it. */
+function next(t) {
+  if (later) { later.run(); later = null; }       // the player did not wait for the end
+  const was = g; g = turn(g);
+  if (g.end) return finish();
+  if (g.top !== was.top || g.inning !== was.inning && g.mode === 'match') return pause(...(g.top ? W.extra : W.mine(g.them + 1 - g.me)));
+  const { half } = g, before = mode === 'break' ? null : scene, beforeT = before && (live ? CONTACT + (t - t0) * HASTE : t - t0), same = before && !live && half.strikes > 0;
+  Object.assign(SPOTS, stand(HOME, half.batter, salt + g.inning * 40)); live = false; swung = null; old = true; board();
+  scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1])); breathe(); if (before) scene.follow(before, beforeT, same);
+  if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
+    const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
+    return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || tell('read', 2) || tell(matchMedia('(hover: hover)').matches ? 'keys' : 'where', 1));
+  }
+  const n = half.batter, bent = thrown?.breaks; thrown = g.mode === 'bat' ? bot.quicker(n, rand) : bot.throws(g.team, n, rand); cross = RELEASE + thrown.travel; mode = 'pitch';
+  windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
+  say(t, before, tell('bats', 2) || tell('cell', 1) || bent && tell('breaks', 1) || tell('ring', 1) || tell('middle', 1));
+}
+/** Starts the clock of a pitch. If there is something to say, everybody waits until the last word has been read. */
+function say(t, before, text) { hint = text; t0 = t; if (text) before ? t0 += .8 : word('', text); }
+const catcher = (t) => scene.players[2].go(t, t + .3, [15 + 9.5 * thrown.x, -19]);
+function windUp(t) {
+  scene.players[1].pose(t - .5, t - .18, { lean: -.34, bend: -.45, tall: 1.12, ry: .12 }).pose(t - .18, t + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(t + .12, t + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+}
+function fly(leaves) {
+  const c = scene.players[2], home = cross + thrown.travel * .3, { to, high } = over(thrown); ready(scene, cross - .5, cross - .1);
+  scene.fly(leaves, cross, to, { trail: false, high, arc: 1, bend: apart(thrown, bot.seems(thrown)) }); scene.fly(cross, home, c, { trail: false }); take(scene, c, home, SPOTS[1]);
+}
+function hold(s) {
+  mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3));
+  scene.players[1].pose(s, s + FULL, { lean: -.4, bend: -.5, tall: 1.14, ry: .16 }, 'out');
+}
+function release(s, h) {
+  const leaves = s + .14, p = scene.players[1]; thrown = bot.thrownAt(thrown, h); cross = leaves + thrown.travel; $('word').textContent = '';
+  p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
+  swung = bot.swing(want.who, thrown, want, g.half.strikes, rand); if (swung) bring(cross + swung.off); mode = 'pitch'; sound.play.whiff(.5);
+}
+/** The bat comes round to its cell. */
+const bring = (t) => swing(scene, t, over(swung));
+
+function press(t, at) {
+  const s = t - t0;
+  if (['break', 'gone', 'play'].includes(mode)) { soon = at ?? cell; if (s > (mode === 'gone' ? Math.min(ends, cross + .45) : .55)) next(now()); return; }
+  if (at && mode !== 'hold') cell = at;
+  if (mode === 'aim' && s < 0) t0 = t;                                      // enough read
+  if (mode === 'aim') return s < .35 ? soon = cell : hold(s);
+  if (mode !== 'pitch' || g.top || s < RELEASE + .12) return;              // the ball is still in the pitcher's hand: only the bat moves
+  swung = { off: s - cross, ...cell }; settle(s);                         // what you see is what counts: press when the ball is over the plate
+}
+function lift(t) { soon = null; if (mode === 'hold') release(t - t0, clamp((t - t0 - down) / FULL)); }
+/** The button is up again, but nothing is thrown. */
+function drop() { soon = null; finger = null; if (mode === 'hold') { mode = 'aim'; scene.players[1].rest(now() - t0); } }
+
+/** The swing meets the ball, misses it, or never comes. s: now, on the clock of this pitch. */
+function settle(s) {
+  const field = g.top, before = g.half.runs, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team) });
+  g = walkOff({ ...g, half: r.half }); if (field) past.push(bot.remember(thrown, want));
+  const why = !field && !swung && tell('look') || (thrown.slip ? W.slipped[thrown.slip] : W.why(thrown, swung, field));
+  if (!field && swung) bring(s + .08);
+  if (!r.play) {                                  // nothing in play
+    mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
+    if (r.ball.type === 'foul') { const a = r.ball.turn * Math.PI / 180; scene.fly(s, s + .7, [Math.sin(a) * 190, Math.cos(a) * 190], { arc: 60, leaves: true }); scene.gone = s + .7; sound.play.crack(0); }
+    else { if (swung) sound.play.whiff(); sound.play.glove(Math.max(0, cross + .15 - s)); }
+    word(r.out ? W.k : r.ball.type === 'foul' ? W.foul : swung ? W.miss : W.strike, why, field && r.ball.type !== 'foul'); if (r.out && field) sound.play.cheer(.35);
+    if (r.out) scene.players.B.pose(s + .2, s + .5, { lean: .25, bend: .5, tall: .9 });
+    return board();
+  }
+  // In play. The whole play is known now; the director acts it out, from the moment of contact on.
+  const kind = r.ball.type, big = kind === 'homer', at = t0 + s; look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
+  // held: the ball waits while the whole swing of .14 s comes round.
+  mode = 'play'; live = true; $('word').textContent = ''; held = calm ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held; if (big) shake = t0;
+  ends = Math.min(big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
+  sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
+  const hit = W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
+  const when = hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
+  later = { at: t0 + when, run() {
+    word(!hit ? outs > 1 ? W.dp : W.out : !field ? hit : big ? W.HRagainst : W.hit(hit), [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good);
+    if (good) hit ? sound.play.cheer(big ? 1 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
+  } };
+}
+
+// ------------------------------------------------------------------ the menu and the card at the end
+let league = 'KBO';
+const beaten = (l) => TEAMS.filter((t) => t.league === l && saved.beaten.includes(t.id)).length, list = (l) => TEAMS.filter((t) => t.league === l).sort((a, b) => a.strength - b.strength || a.w / (a.w + a.l) - b.w / (b.w + b.l));
+const coming = (l) => list(l).find((t) => !saved.beaten.includes(t.id));
+function menu() {
+  mode = 'menu'; g = null; $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; document.body.classList.remove('live');
+  [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
+  for (const b of $('tabs').children) { b.ariaPressed = b.value === league; b.lastChild.textContent = W.beaten(beaten(b.value), list(b.value).length); }
+  const first = coming(league), go = $('go'); go.textContent = first ? W.start(first.ko) : W.all; go.disabled = !first; go.onclick = () => begin('match', first);
+  $('teams').replaceChildren(...list(league).map((t) => {
+    const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small'), won = saved.beaten.includes(t.id); b.type = 'button'; b.textContent = t.ko; s.textContent = '●'.repeat(t.strength) + '○'.repeat(5 - t.strength); s.ariaLabel = W.power(t.strength); b.append(s);
+    b.style.setProperty('--c', t.color); b.classList.toggle('won', won); if (won) b.ariaDescription = W.won; b.onclick = () => begin('match', t); li.append(b); return li;
+  }));
+  const [bat, throwing] = $('solo').children; bat.lastChild.textContent = W.batBest(saved.runs); throwing.lastChild.textContent = W.pitchBest(saved.row);
+}
+for (const b of $('tabs').children) b.onclick = () => { league = b.value; menu(); };
+for (const b of $('solo').children) b.onclick = () => begin(b.value);
+
+/** Keeps a win or a record, also when the player leaves in the middle. Says whether it was a new one. */
+function keep() {
+  const { them, me } = total(g), key = g.mode === 'bat' ? 'runs' : 'row', r = g.mode === 'bat' ? me : retired(g);
+  if (g.mode !== 'match') return r > saved[key] && (save(key, r), true);
+  if (!g.top && me > them && !saved.beaten.includes(g.team.id)) save('beaten', [...saved.beaten, g.team.id]);
+}
+function finish() {
+  const { them, me } = total(g), card = $('card'), record = keep(), put = (title, line, say, tip, more, then) => { card.querySelector('h2').textContent = title; $('line').textContent = line; $('say').textContent = say; $('tip').textContent = tip; $('more').textContent = more; $('more').onclick = () => seen() && then(); };
+  mode = 'menu'; opened = now(); $('word').textContent = ''; document.body.classList.remove('live');
+  if (g.mode === 'match') {
+    const won = g.end === 'win', { team } = g, then = won ? coming(team.league) : team;
+    put(won ? W.win : W.lose, `${team.ko} ${them} : ${me} ${W.me}`, `${team.ko}: ${team.factKo}`, won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(then.ko) : W.again, () => then ? begin('match', then) : menu());
+  } else {
+    const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW;
+    put(bat ? W.score(r) : W.pitchTitle(r), '', (bat ? W.batSaid : W.pitchSaid)(r, atLeast(real, r), sum(real)), record ? W.record : bat ? W.batBest(saved.runs) : W.pitchBest(saved.row), W.again, () => begin(g.mode));
+  }
+  card.classList.toggle('won', g.end === 'win' || g.end === 'perfect'); $('keys').textContent = [...g.books, g.half.book].map((b) => b.join(' ')).join('  |  '); card.hidden = false; $('more').focus(); g.end === 'win' || g.end === 'perfect' ? sound.play.cheer(1) : sound.play.over();
+}
+/** The last press of the game must not press a button of the card that comes up under it. */
+function seen() { return now() - opened > .7; }
+$('back').onclick = () => seen() && menu(); 
+let asked = -9;
+$('quit').onclick = () => { $('quit').textContent = W.quit; if (now() - asked < 2.5) { asked = -9; later = null; keep(); return menu(); } asked = now(); $('quit').textContent = W.sure; $('quit').blur(); setTimeout(() => { $('quit').textContent = W.quit; }, 2500); };
+
+// ------------------------------------------------------------------ frame and hands
+let last = 0;
+const eased = () => shot * shot * (3 - 2 * shot);
+/** What the zone shows now. */
+function plate(s) {
+  if (['menu', 'break'].includes(mode) || shot > .5) return null;
+  const alpha = 1 - 2 * shot, way = mode === 'pitch' ? (s - RELEASE) / thrown?.travel : 1;
+  if (!g.top) return { alpha, bat: swung ?? cell, ball: way < thrown.shows ? null : way < bot.TURNS ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
+  const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
+  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, ...mode === 'hold' && { full: (s - down) / FULL } };
+}
+function frame() {
+  requestAnimationFrame(frame); if (away !== null && mode !== 'menu') return;
+  const t = now(), dt = Math.min(.05, t - last); last = t; let s = t - t0;
+  if (later && t >= later.at) { const l = later; later = null; l.run(); }
+  if (old && s > (hint ? 0 : .5)) { old = false; word('', hint); }
+  if (mode === 'aim' && soon) { if (soon.x) cell = soon; if (s >= .35) hold(s); }
+  if (mode === 'hold' && s - down >= FULL) release(down + FULL, 1);
+  const due = cross + (g?.top && swung ? swung.off : LATE);
+  if (mode === 'pitch' && s >= due) settle(due); else if (['play', 'gone', 'break'].includes(mode) && s > ends) next(t);
+  s = t - t0; const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());
+  const at = !live ? s : CONTACT + (s < 0 ? s * (g?.top ? 0 : .14 / held) : s * HASTE); draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s));
+}
+addEventListener('resize', () => { size(); look(eased()); });
+/** Nothing runs while nobody looks: the clock is moved on by the time away, and a button that was down is up again without a pitch. */
+let away = null, woke = -9;
+const leave = () => { away ??= now(); drop(); }, back = () => { if (away === null) return; t0 += now() - away; if (later) later.at += now() - away; away = null; woke = now(); };
+document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
+addEventListener('blur', leave); addEventListener('focus', back);
+
+const free = (e) => mode === 'menu' || e.target.closest?.('nav'), at = (e) => cellAt(e.clientX, e.clientY, !g.top);
+/** The press that brings the player back to the page is not a pitch or a swing. */
+const waking = () => { back(); return now() - woke < .3; };
+addEventListener('pointerdown', (e) => { if (free(e) || e.button) return; e.preventDefault(); if (waking()) return; if (mode !== 'hold') finger = e.pointerId; press(e.timeStamp / 1000, at(e)); });
+addEventListener('pointermove', (e) => { if (!free(e) && ['aim', 'pitch'].includes(mode) && !(soon && g.top)) cell = at(e); });
+addEventListener('pointerup', (e) => { if (e.pointerId === finger) { finger = null; lift(e.timeStamp / 1000); } });
+addEventListener('pointercancel', (e) => { if (e.pointerId === finger) drop(); });
+addEventListener('contextmenu', (e) => { if (mode !== 'menu') e.preventDefault(); });
+addEventListener('touchmove', (e) => { if (mode !== 'menu') e.preventDefault(); }, { passive: false });
+const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }, key = (e) => ['Space', 'Enter'].includes(e.code) && !free(e);
+addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && mode !== 'menu') return e.repeat || $('quit').click();
+  if (mode === 'menu' && !$('card').hidden && e.target === document.body && ['Space', 'Enter'].includes(e.code)) return $('more').click();
+  if (mode !== 'menu' && WAYS[e.code]) { e.preventDefault(); const [x, y] = WAYS[e.code]; cell = { x: x || cell.x || 1, y: y || cell.y || -1 }; }
+  if (mode !== 'menu' && e.code === 'Digit0' && !g.top) cell = { x: 0, y: 0 };
+  if (!key(e)) return; e.preventDefault(); if (!e.repeat && !waking()) press(e.timeStamp / 1000); });
+addEventListener('keyup', (e) => { if (key(e)) { e.preventDefault(); lift(e.timeStamp / 1000); } });
+$('sound').onclick = () => { const b = $('sound'), on = b.ariaPressed !== 'true'; b.ariaPressed = on; b.textContent = on ? W.soundOn : W.soundOff; if (on) sound.wake(); else sound.sleep(); b.blur(); };
+
+size(); menu(); frame();
+export const peek = () => ({ mode, t: now() - t0, cross, thrown, want, swung, cell, g, shot, down, soon });        // for the browser check

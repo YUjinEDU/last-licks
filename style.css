@@ -1,0 +1,47 @@
+@font-face { font-family: "National Park"; src: url(fonts/NationalPark.woff2) format("woff2"); font-weight: 200 800; font-display: block; }
+@font-face { font-family: "Jua"; src: url(fonts/Jua.woff2) format("woff2"); font-weight: 200 800; font-display: block; }
+:root { --paper: #dbe7d2; --ink: #16233f; --red: #bf241b; --me: var(--ink); --them: var(--red); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--paper); color: var(--ink); font: 600 17px/1.4 "National Park", "Jua", system-ui, sans-serif; word-break: keep-all; -webkit-tap-highlight-color: transparent; }
+body.live { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; cursor: pointer; }
+[hidden] { display: none !important; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; } :focus-visible { outline: 4px solid var(--ink); outline-offset: 3px; }
+
+#score { position: fixed; left: 24px; top: 14px; line-height: 1; font-size: 26px; }
+#score p { display: flex; width: fit-content; align-items: baseline; gap: 12px; color: var(--me); padding-bottom: 4px; border-bottom: 5px solid transparent; } #score p.now { border-color: currentColor; } #score #them { color: var(--them); }
+#score b { min-width: .62em; font-size: clamp(54px, 9.5vh, 96px); font-weight: 800; font-variant-numeric: tabular-nums; } #score #them[hidden] + p { border: 0; } #score #them[hidden] + p b { font-size: clamp(76px, 13vh, 130px); }
+#score b.up { animation: up .5s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes up { 0% { transform: scale(1.7) rotate(-6deg); } }
+#count { position: fixed; right: 24px; top: 20px; text-align: right; }
+#outs { font-size: 58px; line-height: .8; font-weight: 800; letter-spacing: 4px; } #outs i { font-style: normal; opacity: .16; } #outs i.on { opacity: 1; color: var(--red); display: inline-block; animation: up .35s; }
+#strikes { margin-top: 12px; height: 16px; } #strikes i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--ink); margin-left: 7px; } #strikes i.on { background: var(--ink); }
+#word { position: fixed; left: 24px; bottom: 84px; max-width: 36vw; font-size: clamp(40px, 10vmin, 104px); transform-origin: 0 100%; line-height: 1.05; font-weight: 800; paint-order: stroke; -webkit-text-stroke: 12px var(--paper); pointer-events: none; }
+#word small { display: block; margin-top: .25em; font-size: clamp(19px, 3.2vmin, 28px); line-height: 1.25; -webkit-text-stroke-width: 7px; font-weight: 700; }
+#word.say small { font-size: clamp(24px, 4.4vmin, 40px); }
+#word.good { color: var(--red); } #word.pop { animation: pop .32s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes pop { 0% { transform: scale(.4); } }
+#book { position: fixed; left: 24px; right: 230px; bottom: 16px; font-size: 20px; font-weight: 700; }
+nav { position: fixed; right: 16px; bottom: 12px; } nav button { min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+body:not(.live) :is(#score, #count, #book, #quit) { display: none; }
+
+#menu, #card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-height: calc(100dvh - 24px); overflow-y: auto; background: #fff; border: 6px solid var(--ink); border-radius: 26px; text-align: center; }
+#menu { width: min(620px, calc(100vw - 24px)); padding: 22px 26px 16px; top: calc(50% - 24px); max-height: calc(100dvh - 72px); }
+h1 { font-size: clamp(38px, 8vmin, 58px); line-height: 1.05; font-weight: 800; } #how { margin-top: 6px; font-size: 18px; }
+#tabs { display: flex; gap: 8px; margin-top: 14px; } #tabs button { flex: 1; min-height: 46px; border: 0; border-radius: 14px; background: var(--paper); font-size: 20px; font-weight: 800; } #tabs button[aria-pressed="true"] { background: var(--ink); color: #fff; } #tabs small { margin-left: 4px; font-size: 15px; font-weight: 600; }
+#go, #more { margin-top: 12px; width: 100%; min-height: 60px; border: 0; border-radius: 16px; background: var(--red); color: #fff; font-size: 26px; font-weight: 800; } #go:hover, #more:hover { background: var(--ink); } #go:disabled { background: none; color: var(--red); cursor: default; }
+#teams { list-style: none; padding: 0; margin-top: 12px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+#teams button { position: relative; width: 100%; min-height: 56px; padding: 4px 2px; border: 3px solid var(--c); border-radius: 13px; background: #fff; color: var(--c); font-size: 17px; line-height: 1.15; font-weight: 800; } #teams small { display: block; margin-top: 3px; font-size: 9px; letter-spacing: 1px; }
+#teams button:hover, #teams button.won { background: var(--c); color: #fff; } #teams button.won::after { content: "✓"; position: absolute; right: -5px; top: -9px; width: 23px; height: 23px; border-radius: 50%; background: var(--red); color: #fff; font-size: 14px; line-height: 23px; }
+#solo { display: flex; gap: 8px; margin-top: 12px; } #solo button { flex: 1; min-height: 58px; border: 3px solid var(--ink); border-radius: 14px; background: none; font-size: 19px; line-height: 1.2; font-weight: 800; } #solo button:hover { background: var(--ink); color: #fff; } #solo small { display: block; font-size: 14px; font-weight: 600; }
+footer { margin-top: 12px; font-size: 11.5px; line-height: 1.4; }
+#card { width: min(480px, calc(100vw - 32px)); padding: 26px 28px 18px; } #card.won { border-color: var(--red); }
+h2 { font-size: clamp(38px, 9vmin, 60px); line-height: 1.1; font-weight: 800; } .won h2 { color: var(--red); } #line { margin-top: 6px; font-size: 25px; font-weight: 800; } #card p:empty { display: none; }
+#say, #tip { margin-top: 10px; font-size: 18px; text-wrap: balance; } #tip { color: var(--red); } #back { margin-top: 8px; min-height: 44px; padding: 0 16px; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; } #keys { margin-top: 6px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+@media (max-aspect-ratio: 3/4) {                /* the same line as in view.js */
+  #score { left: 14px; top: 10px; font-size: 18px; } #score b { font-size: 46px; } #count { right: 16px; top: 14px; } #word { left: 12px; right: 12px; top: 116px; bottom: auto; max-width: none; text-align: center; transform-origin: 50% 50%; } #book { left: 16px; bottom: 58px; right: 16px; font-size: 17px; }
+  #menu { padding: 16px 14px 12px; border-width: 5px; } #how { font-size: 16px; } #teams { grid-template-columns: repeat(3, 1fr); } #teams button { min-height: 50px; } #card { padding: 20px 18px 14px; }
+}
+@media (max-height: 520px) { #menu { padding-top: 8px; } h1 { font-size: 32px; } #how { margin-top: 0; font-size: 15px; } #tabs, #teams, #solo, #go { margin-top: 7px; } #tabs button { min-height: 44px; } #go { min-height: 46px; font-size: 22px; } #solo button { min-height: 48px; } #score { font-size: 16px; } #score b { font-size: 42px; } #card { padding: 12px 20px 8px; } #more { min-height: 48px; margin-top: 8px; } #say, #tip { font-size: 16px; margin-top: 4px; } #word { bottom: 44px; } }

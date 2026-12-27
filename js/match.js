@@ -1,0 +1,29 @@
+// The three games as plain data: who bats, what the score is, when it is over.
+export const fresh = (bases = [false, false, false]) => ({ outs: 0, strikes: 0, runs: 0, bases, book: [], batter: 1 });
+
+/** mode: 'match' (one inning each against a team), 'bat' (score until three outs), 'pitch' (27 batters in a row). */
+export const start = (mode, team) => ({ mode, team, inning: 1, top: mode !== 'bat', them: 0, me: 0, seen: 0, half: fresh(), books: [] });
+
+/** Runs of both sides right now, the half-inning that is being played included. */
+export const total = (g) => ({ them: g.them + (g.top ? g.half.runs : 0), me: g.me + (g.top ? 0 : g.half.runs) });
+/** The game after a play: a hit that wins the last at-bat counts only as many runs as it needs, a home run all of them. */
+export function walkOff(g) {
+  const over = total(g).me - g.them - 1;
+  return g.mode !== 'match' || g.top || over < 1 || g.half.book.at(-1) === 'HR' ? g : { ...g, half: { ...g.half, runs: g.half.runs - over } };
+}
+export const retired = (g) => (g.inning - 1) * 3 + g.half.outs;
+
+/** Call after every pitch. Gives the same game, the game with the sides changed, or the game with an end. */
+export function next(g) {
+  const { half, mode } = g, done = half.outs > 2, { them, me } = total(g);
+  if (mode === 'bat') return done ? { ...g, end: 'over' } : g;
+  if (mode === 'pitch') {
+    if (half.runs || half.bases.some(Boolean)) return { ...g, end: 'over' };
+    return !done ? g : g.inning === 9 ? { ...g, end: 'perfect' } : { ...g, inning: g.inning + 1, half: fresh(), seen: g.seen + 3, books: [...g.books, half.book] };
+  }
+  if (!g.top && me > them) return { ...g, end: 'win' };                 // the last at-bat stops as soon as it is won
+  if (!done) return g;
+  const books = [...g.books, half.book], extra = fresh([false, g.inning + !g.top > 1, false]);
+  if (g.top) return { ...g, them, top: false, half: extra, seen: g.seen + half.batter - 1, books };
+  return me < them ? { ...g, end: 'lose' } : { ...g, me, inning: g.inning + 1, top: true, half: extra, books };        // even: once more, with a runner on second
+}
