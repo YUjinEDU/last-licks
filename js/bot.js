@@ -40,15 +40,15 @@ export function thrownAt({ x, y }, t, left = 1) {
   if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, ball: true, missed: true, wide: x > 0 && t > MARKS[0] };
   return { x, y, kind, travel, ...kind === 'fork' && { ball: true } };
 }
-/** The pitch as his team remembers it. far: it went to the cell opposite the one he let you see. */
-export const remember = (thrown, want) => ({ ...thrown, far: !want.hides && !!thrown.x && thrown.x === -want.x && thrown.y === -want.y });
+/** The pitch as his team remembers it. two: it came with two strikes. far: it went to the cell opposite the one he let you see. */
+export const remember = (thrown, want, strikes) => ({ ...thrown, two: strikes === 2, far: !want.hides && !!thrown.x && thrown.x === -want.x && thrown.y === -want.y });
 const same = (a, b) => a.x === b.x && a.y === b.y && a.kind === b.kind, share = (list, f) => list.filter(f).length / Math.max(4, list.length);
 const other = (rand) => rand() < 0.5 ? 'fast' : ['slider', 'change', 'curve', 'fork'][Math.floor(rand() * 4)];
 /** What he waits for: a cell and a kind of pitch. past: the pitches his team has seen, newest last. */
 export function guess(b, strikes, past, rand) {
   const last = past.at(-1), after = last ? past.filter((p, i) => i && same(past[i - 1], last)) : [], knows = 0.2 + 0.1 * b.contact, seen = past.slice(-6);
   // Whoever always gets the far corner stops showing where he waits.
-  const hides = rand() < 0.13 * (b.contact - 1) + 0.14 * past.slice(-4).filter((p) => p.far).length;
+  const hides = rand() < 0.13 * (b.contact - 1) + 0.2 * past.slice(-4).filter((p) => p.far).length;
   const habit = rand() < knows ? after.at(-1) ?? (rand() < 0.5 ? last : null) : null, kind = habit?.x ? habit.kind : seen.length && rand() < 0.6 ? seen[Math.floor(rand() * seen.length)].kind : other(rand);
   const y = habit?.x ? habit.y : kind === 'fast' ? side(rand) : CHOICE[1].includes(kind) ? 1 : -1, x = habit?.x || side(rand);
   // With two strikes some of them only want to touch the ball.
@@ -61,7 +61,7 @@ export function swing(b, thrown, want, strikes, past, rand) {
   const eye = clamp(0.1 + 0.075 * b.contact, 0, 0.8), late = clamp(0.02 + 0.06 * b.contact, 0, 0.6), first = seems(thrown), noise = (0.044 - 0.004 * b.contact) * bell(rand);
   if (thrown.slip) return { off: noise * 0.7, x: want.x, y: want.y };
   // A ball off the zone: the better he is and the more of them he has seen, the more often he leaves it. One that looks like a strike fools more of them, unless he waits for it.
-  if (thrown.ball) { const takes = (0.2 + 0.12 * b.contact) * (thrown.missed || want.kind === thrown.kind ? 1 : 0.5) + 0.9 * share(past.slice(-6), (p) => p.ball); if (rand() < takes - (strikes === 2 ? 0.1 : 0)) return null; }
+  if (thrown.ball) { const takes = (0.2 + 0.12 * b.contact) * (thrown.missed || want.kind === thrown.kind ? 1 : 0.5) + 0.9 * Math.max(share(past.slice(-6), (p) => p.ball), strikes === 2 ? share(past.filter((p) => p.two).slice(-4), (p) => p.ball) : 0); if (rand() < takes - (strikes === 2 ? 0.1 : 0)) return null; }
   // He goes from where he waits to where the ball seems to go, and then, if he still can, to where it ends.
   const to = (k) => { if (!want.x) return 0; let v = rand() < eye ? Math.sign(first[k]) : want[k]; if (v !== thrown[k] && Math.sign(first[k]) !== thrown[k] && rand() < late) v = thrown[k]; return v; };
   const x = to('x'), y = to('y');

@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math
 const RELEASE = .72, HASTE = 1.9, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s after the plate until nobody can swing any more
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), rand = Math.random, called = (team) => team[lang], now = () => performance.now() / 1000;
 
-const saved = { runs: 0, row: 0, beaten: [] };                             // the best number of runs, of batters in a row, and the teams beaten so far
+const saved = { runs: 0, row: 0, beaten: [], quiet: 0 };                   // the best number of runs, of batters in a row, the teams beaten so far, and 1 if the sound is off
 for (const k in saved) try { const v = JSON.parse(localStorage.getItem('licks-' + k)); if (k === 'beaten' ? Array.isArray(v) : v > 0) saved[k] = v; } catch {}
 const save = (k, v) => { saved[k] = v; try { localStorage.setItem('licks-' + k, JSON.stringify(v)); } catch {} };
 
@@ -38,8 +38,8 @@ let past = [], want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, 
 const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
 
 function begin(kind, team) {
-  sound.wake(); if ($('sound').ariaPressed !== 'true') sound.sleep();
-  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.add('live');
+  sound.wake(); if (saved.quiet) sound.sleep();
+  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
   const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
   board(); pause(...(kind === 'match' ? W.first(called(team)) : W[kind]));
 }
@@ -65,10 +65,10 @@ function next(t) {
   }
   const bent = ['slider', 'curve'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand); cross = RELEASE + thrown.travel; mode = 'pitch';
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
-  say(t, before, tell('swings', 2) || tell('cell', 1) || thrown.missed && tell('outside', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
+  say(t, before, thrown.missed && tell('outside', 2) || tell('swings', 2) || tell('cell', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
 }
 /** Starts the clock of a pitch. If there is something to say, everybody waits until the last word has been read. */
-function say(t, before, text) { hint = text; t0 = t; if (text) before ? t0 += .8 : word('', text); }
+function say(t, before, text) { hint = text; t0 = t; if (!text) return; if (!before) word('', text); if (before || !g.top) t0 += .8; }
 const catcher = (t) => scene.players[2].go(t, t + .3, [15 + 9.5 * thrown.x, -19]);
 function windUp(t) {
   scene.players[1].pose(t - .5, t - .18, { lean: -.34, bend: -.45, tall: 1.12, ry: .12 }).pose(t - .18, t + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(t + .12, t + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
@@ -104,9 +104,9 @@ function drop() { soon = null; finger = null; if (mode === 'hold') { mode = 'aim
 
 /** The swing meets the ball, misses it, or never comes. s: now, on the clock of this pitch. */
 function settle(s) {
-  const field = g.top, before = g.half.runs, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team) });
-  g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost); if (field) past.push(bot.remember(thrown, want));
-  const why = !field && !swung && !thrown.ball && tell('look') || (thrown.slip ? W.slipped : W.why(thrown, swung, field));
+  const field = g.top, before = g.half.runs, { strikes } = g.half, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team) });
+  g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost); if (field) past.push(bot.remember(thrown, want, strikes));
+  const why = !field && !swung && !thrown.ball && tell('look') || field && r.ball.type === 'ball' && !thrown.missed && tell('drops', 2) || (thrown.slip ? W.slipped : W.why(thrown, swung, field, r.short in W.hits));
   if (!field && swung) bring(s + .08);
   if (!r.play) {                                  // nothing in play
     mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
@@ -131,7 +131,7 @@ function settle(s) {
 }
 
 // ------------------------------------------------------------------ the menu and the card at the end
-let league = 'KBO';
+let league = lang === 'ko' ? 'KBO' : 'MLB';
 const beaten = (l) => TEAMS.filter((t) => t.league === l && saved.beaten.includes(t.id)).length, list = (l) => TEAMS.filter((t) => t.league === l).sort((a, b) => a.strength - b.strength || a.w / (a.w + a.l) - b.w / (b.w + b.l));
 const coming = (l) => list(l).find((t) => !saved.beaten.includes(t.id));
 function menu() {
@@ -168,9 +168,10 @@ function finish() {
 }
 /** The last press of the game must not press a button of the card that comes up under it. */
 function seen() { return now() - opened > .7; }
-$('back').onclick = () => seen() && menu(); 
+$('back').onclick = () => { if (seen()) { menu(); land(); } };
+const land = () => $('go').focus({ preventScroll: true });
 let asked = -9;
-$('quit').onclick = () => { $('quit').textContent = W.quit; if (now() - asked < 2.5) { asked = -9; later = null; keep(); return menu(); } asked = now(); $('quit').textContent = W.sure; $('quit').blur(); setTimeout(() => { $('quit').textContent = W.quit; }, 2500); };
+$('quit').onclick = () => { $('quit').textContent = W.quit; if (now() - asked < 2.5) { asked = -9; later = null; keep(); menu(); return land(); } asked = now(); $('quit').textContent = W.sure; $('quit').blur(); setTimeout(() => { $('quit').textContent = W.quit; }, 2500); };
 
 // ------------------------------------------------------------------ frame and hands
 let last = 0;
@@ -179,13 +180,13 @@ const eased = () => shot * shot * (3 - 2 * shot);
 function plate(s) {
   if (['menu', 'break'].includes(mode) || shot > .5) return null;
   const alpha = 1 - 2 * shot, way = mode === 'pitch' ? (s - RELEASE) / thrown?.travel : 1;
-  if (!g.top) return { alpha, bat: swung ?? cell, ball: way < thrown.shows ? null : way < bot.TURNS ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
+  if (!g.top) return { alpha, bat: swung ?? cell, ball: way < thrown.shows ? null : way < bot.TURNS && !thrown.missed ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
   return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, high: (mode === 'hold' ? thrown : cell).y > 0, left: g.left.me } };
 }
 function frame() {
-  requestAnimationFrame(frame); if (away !== null && mode !== 'menu') return;
-  const t = now(), dt = Math.min(.05, t - last); last = t; let s = t - t0;
+  requestAnimationFrame(frame);
+  const t = mode === 'menu' ? now() : away ?? now(), dt = Math.min(.05, t - last); last = t; let s = t - t0;
   if (later && t >= later.at) { const l = later; later = null; l.run(); }
   if (old && s > (hint ? 0 : .5)) { old = false; word('', hint); }
   if (mode === 'aim' && soon) { if (soon.x) cell = soon; if (s >= .35) hold(s); }
@@ -196,9 +197,10 @@ function frame() {
   const at = !live ? s : CONTACT + (s < 0 ? s * (g?.top ? 0 : .14 / held) : s * HASTE); draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s));
 }
 addEventListener('resize', () => { size(); look(eased()); });
-/** Nothing runs while nobody looks: the clock is moved on by the time away, and a button that was down is up again without a pitch. */
+/** The clock stands while nobody looks: it is moved on by the time away. A button that was down is up again without a pitch, and a pitch of theirs starts once more. */
 let away = null, woke = -9;
-const leave = () => { away ??= now(); drop(); }, back = () => { if (away === null) return; t0 += now() - away; if (later) later.at += now() - away; away = null; woke = now(); };
+const leave = () => { away ??= now(); drop(); document.body.classList.add('away'); }, back = () => { if (away === null) return; t0 += now() - away; if (later) later.at += now() - away; if (mode === 'pitch' && !g.top) t0 = Math.max(t0, now()); away = null; woke = now(); document.body.classList.remove('away'); };
+document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
@@ -219,7 +221,8 @@ addEventListener('keydown', (e) => {
   if (mode !== 'menu' && e.code === 'Digit0' && !g.top) cell = { x: 0, y: 0 };
   if (!key(e)) return; e.preventDefault(); if (!e.repeat && !waking()) press(e.timeStamp / 1000); });
 addEventListener('keyup', (e) => { if (key(e)) { e.preventDefault(); lift(e.timeStamp / 1000); } });
-$('sound').onclick = () => { const b = $('sound'), on = b.ariaPressed !== 'true'; b.ariaPressed = on; b.textContent = on ? W.soundOn : W.soundOff; if (on) sound.wake(); else sound.sleep(); b.blur(); };
+const label = () => { $('sound').textContent = saved.quiet ? W.soundOff : W.soundOn; }; label();
+$('sound').onclick = () => { save('quiet', saved.quiet ? 0 : 1); label(); if (saved.quiet) sound.sleep(); else sound.wake(); if (mode !== 'menu') $('sound').blur(); };
 
 size(); menu(); frame();
 export const peek = () => ({ mode, t: now() - t0, cross, thrown, want, swung, cell, g, shot, down, soon });        // for the browser check

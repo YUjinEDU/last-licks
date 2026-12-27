@@ -6,7 +6,7 @@ import { next, retired, start, tire, total } from '../js/match.js';
 import { pitch, stand } from '../js/rules.js';
 import { SPOTS } from '../js/field.js';
 import { TEAMS } from '../js/teams.js';
-const rand = Math.random, bell = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()), side = () => rand() < .5 ? -1 : 1;
+const rand = () => Math.random(), bell = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()), side = () => rand() < .5 ? -1 : 1;
 
 // People. hand: how far their timing is off, s. eye: how often they see in time where a straight ball goes, late: where one goes that breaks.
 export const PEOPLE = {
@@ -45,7 +45,7 @@ export function play(mode, them, p, log = {}) {
     if (g.top) {
       const k = g.seen + half.batter - 1, b = mode === 'pitch' ? bot.lineup(k) : bot.batter(them, k), want = bot.guess(b, half.strikes, past, rand);
       const c = PITCHES[p.pitches](want.hides ? null : want, n, past, half), hold = c.off ? (bot.MARKS[0] + bot.MARKS[1]) / 2 : bot.MARKS[bot.CHOICE[c.y].indexOf(c.kind)]; t = bot.thrownAt(c, hold + bell() * p.hand * .8, g.left.me);
-      r = pitch(half, bot.swing(b, t, want, half.strikes, past, rand), t, spots, { homer: t.slip ? .02 : bot.room(b) }); past.push(bot.remember(t, want)); count(log, r);
+      r = pitch(half, bot.swing(b, t, want, half.strikes, past, rand), t, spots, { homer: t.slip ? .02 : bot.room(b) }); past.push(bot.remember(t, want, half.strikes)); count(log, r);
     } else { t = mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(them, g.left.them, half, rand); r = pitch(half, bats(p, t), t, spots, mode === 'bat' ? {} : { glove: bot.reach(them) }); count(log.mine ??= {}, r); }
     g = next(tire({ ...g, half: r.half }, bot.KINDS[t.kind].cost));
   }

@@ -2,7 +2,7 @@
 
 **One inning of baseball in your browser, against 40 teams.** Pick a corner and pitch. Pick a corner and swing. · [한국어](README.ko.md)
 
-**[Play now](https://yujinedu.github.io/last-licks/)**: no install, no account, no ads. Phone or computer. A game takes about a minute.
+**[Play now](https://yujinedu.github.io/last-licks/)**: no install, no account, no ads. Phone or computer. A game takes a minute or two.
 
 [![A splitter for strike three, then a home run to win it](media/last-licks.gif)](https://yujinedu.github.io/last-licks/)
 
@@ -14,7 +14,7 @@
 
 The strike zone has four corners. The painted one is where the bat goes, the ring is where the ball goes. The whole screen is split the same way, so you need not aim for the zone itself.
 
-**Pitching.** Hold a corner and let go in the green. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks.
+**Pitching.** Hold a corner and let go in the green. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
 
 | Hold | High corner | Low corner |
 |---|---|---|
@@ -22,7 +22,7 @@ The strike zone has four corners. The painted one is where the bat goes, the rin
 | longer | **Slider**: heads for the wrong side, then breaks into its corner | **Curve**: comes from the corner above |
 | longest | **Changeup**: straight, but slow | **Splitter**: looks like a strike, drops out of the zone |
 
-- You see the corner the batter is waiting in. Batters of the better teams hide it more often, and they notice your habits.
+- You see the corner the batter is sitting on. Batters of the better teams hide it more often, and they notice your habits.
 - Every pitch tires your pitcher, breaking balls more than others. The more tired, the less green.
 
 **Batting.** Press the corner of the ball when it reaches the plate. You can move the bat before that. In the middle it reaches every corner, but never for a home run.

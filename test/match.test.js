@@ -5,6 +5,7 @@ import { next, retired, start, tire, total, walkOff } from '../js/match.js';
 import { TEAMS } from '../js/teams.js';
 import { PEOPLE, play } from '../tools/balance.mjs';
 
+let seed = 1; const rand = Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;             // the same games every time
 const with_ = (g, half) => next({ ...g, half: { ...g.half, ...half } });
 
 test('one inning each: they bat, I bat, and it ends as soon as I am ahead', () => {
@@ -27,7 +28,7 @@ test('a hit that wins the last at-bat counts one run more than they have, a home
   assert.equal(walkOff(g(2, ['1B'])).half.runs, 1); assert.equal(walkOff(g(4, ['HR'])).half.runs, 4); assert.equal(walkOff(g(3, ['2B'], 2)).half.runs, 3); assert.equal(walkOff(g(1, ['1B'], 1)).half.runs, 1); assert.equal(walkOff({ ...g(5, ['1B']), mode: 'bat' }).half.runs, 5);
 });
 
-let seed = 1; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647, many = (n, f) => { let k = 0; for (let i = 0; i < n; i++) k += f(); return k / n; };
+const many = (n, f) => { let k = 0; for (let i = 0; i < n; i++) k += f(); return k / n; };
 const [fast, curve, fork] = [[{ x: -1, y: 1 }, 0], [{ x: 1, y: -1 }, 1], [{ x: 1, y: -1 }, 2]].map(([c, i]) => bot.thrownAt(c, bot.MARKS[i]));
 
 test('a pitch he waits for is hit, another one fools him, and he learns', () => {

@@ -1,14 +1,14 @@
 // The canvas: one field, seen from behind the plate for the pitch and from high up for the play, and the strike zone.
-import { CHOICE, FULL, MARKS, green, place } from './bot.js';
+import { CHOICE, FULL, MARKS, TAP, green, place } from './bot.js';
 import { BOX } from './direct.js';
 import { CAMERAS, SPOTS, ground, project, sizeAt } from './field.js';
 import { W as WORDS } from './lang.js';
 const PAPER = '#dbe7d2', WHITE = '#fff'; export const INK = '#16233f', RED = '#bf241b', BLUE = '#1f5bb5', OFF = '#f2c14b';
 const g = document.getElementById('field').getContext('2d'), mix = (a, b, u) => a + (b - a) * u, HOME = structuredClone(SPOTS[8]), PLATE = [1, 1.6];
-export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED }; let near, wide, lines, seen, zone;
+export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED }; let near, wide, lines, seen, zone, tall;
 
 export function size() {
-  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2), tall = W / H < .75;
+  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2); tall = W / H <= .75;                    // the same line as in style.css
   g.canvas.width = W * dpr; g.canvas.height = H * dpr;
   const w = tall ? 780 : Math.max(1200, 900 * W / H), h = w * H / W, low = h - 900;
   wide = tall ? { ...CAMERAS.tall, w, h, cy: 500 + low * .5 } : { ...CAMERAS.wide, w, h, cx: w / 2, cy: 492 + low };
@@ -24,7 +24,7 @@ export const look = (u) => { for (const k in wide) cam[k] = mix(near[k], wide[k]
 
 /** Where this pitch, or a ball in this cell, crosses the plate: the spot on the ground and the height, as Scene.fly takes them. For the batter: how high he brings the bat, in his own heights, and how far he steps for its end to get there. */
 export function over(pitch) {
-  const { x, y } = place(pitch), to = [(zone.x - near.cx + x * zone.w / 2) / zone.s, PLATE[1]], up = zone.plate - zone.y + y * zone.h / 2, tall = .8 * zone.b; return { to, high: up / zone.s - 4, reach: up / tall, step: to[0] + 1 - BOX[0] - tall / zone.s };
+  const { x, y } = place(pitch), to = [(zone.x - near.cx + x * zone.w / 2) / zone.s, PLATE[1]], up = zone.plate - zone.y + y * zone.h / 2, own = .8 * zone.b; return { to, high: up / zone.s - 4, reach: up / own, step: to[0] + 1 - BOX[0] - own / zone.s };
 }
 /** From where a pitch ends to where it seems to go, on the screen, up is plus. */
 export const apart = (pitch, to) => { const { x, y } = place(pitch); return [(to.x - x) * zone.w / 2, (to.y - y) * zone.h / 2]; };
@@ -52,9 +52,9 @@ function say(text, x, y, px, ink, side = 'center') { g.font = `800 ${px}px "Nati
 function gauge({ t, high, left }) {
   const { x, y, w, h, b } = zone;
   // On a tall screen the gauge lies above the zone, where no thumb covers it; on a wide one it stands beside it, so that the pitcher can be seen.
-  const flat = near.w < near.h, l = flat ? 1.5 * b : h, px = Math.max(26, .17 * b), at = flat ? (u) => [x - l + 2 * l * u / FULL, y - h - .42 * b] : (u) => [x + w + .3 * b, y + l - 2 * l * u / FULL];
+  const flat = tall, l = flat ? 1.5 * b : h, px = Math.max(26, .17 * b), at = flat ? (u) => [x - l + 2 * l * u / FULL, y - h - .42 * b] : (u) => [x + w + .3 * b, y + l - 2 * l * u / FULL];
   const line = (from, to, width, ink) => { g.beginPath(); g.moveTo(...at(from)); g.lineTo(...at(to)); g.lineWidth = width; g.strokeStyle = ink; g.stroke(); }, last = MARKS.at(-1) + green(left);
-  line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt'; line(0, last, 16, OFF); line(last, FULL, 16, '#e0736a');
+  line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt'; line(TAP, last, 16, OFF); line(last, FULL, 16, '#e0736a');
   for (const m of MARKS) line(m - green(left), m + green(left), 16, '#6fae62'); g.lineCap = 'round'; if (t) line(0, Math.min(FULL, t), 7, INK);
   MARKS.forEach((m, i) => { const [a, c] = at(m); say(WORDS.kinds[CHOICE[high ? 1 : -1][i]], a + (flat ? 0 : .8 * px), c - (flat ? 1.05 * px : 0), px, INK, flat ? 'center' : 'left'); });
   const [a, c] = at(flat ? (last + FULL) / 2 : FULL); say(WORDS.hangs, a, c + (flat ? 1.05 : -1) * px, px * .85, RED);
