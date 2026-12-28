@@ -5,6 +5,7 @@ const called = { fast: 'Fastball', slider: 'Slider', change: 'Changeup', curve: 
 
 const ko = {
   self: '한국어', title: '야구 도장깨기', how: '딱 한 이닝. 칸을 골라 던지고, 칸을 골라 칩니다.', bats: '타자 도전', pitches: '투수 도전', choose: '팀 고르기',
+  sister: '경기 없는 날 볼거리 세 가지: 야구 없는 날',
   about: '팀 전력은 2026년 기록에서, 도전에서 견주는 숫자는 1981년부터 2012년 사이 여섯 해의 북미 정규시즌 경기 13,214개에서 왔어요. 경기는 여러분이 만드는 것이고, 구단과는 관계가 없어요.',
   me: '나', runs: () => '점', row: () => '명 연속', league: { KBO: '한국', MLB: '북미' }, left: '투수 체력', strength: (v) => `투수 체력 ${v}%`,
   hits: { HR: '홈런!', '3B': '3루타!', '2B': '2루타!', '1B': '안타!' }, HRagainst: '홈런…', hit: (h) => h.replace('!', ''),
@@ -43,6 +44,7 @@ const ko = {
 
 const en = {
   self: 'English', title: 'Last Licks', how: 'Just one inning. Pick a corner to pitch, pick a corner to swing.', bats: 'Batting challenge', pitches: 'Pitching challenge', choose: 'Choose a team',
+  sister: 'No game today? See Rain Delay',
   about: 'Team ratings come from 2026 records. The numbers in the challenges come from 13,214 North American regular-season games in six seasons between 1981 and 2012. Not affiliated with any team or league.',
   me: 'You', runs: (r) => r === 1 ? 'run' : 'runs', row: () => 'in a row', league: { KBO: 'Korea', MLB: 'US & Canada' }, left: 'Pitcher’s arm', strength: (v) => `Pitcher’s arm: ${v}% left`,
   hits: { HR: 'Home run!', '3B': 'Triple!', '2B': 'Double!', '1B': 'Single!' }, HRagainst: 'Home run…', hit: (h) => h.replace('!', ''),

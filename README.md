@@ -10,6 +10,8 @@
 - **Batting challenge**: how many runs before three outs? In the 236,770 real half-innings we counted, nobody scored more than 13.
 - **Pitching challenge**: how many batters in a row? 27 is a perfect game. It happened 9 times in 26,428 real starts.
 
+No game tonight? [Rain Delay](https://yujinedu.github.io/rain-delay/) has three more things for baseball fans, made from real games.
+
 ## How to play
 
 The strike zone has four corners. The painted one is where the bat goes, the ring is where the ball goes. The whole screen is split the same way, so you need not aim for the zone itself.

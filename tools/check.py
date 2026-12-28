@@ -106,8 +106,9 @@ def walks(new):
 
 def menu(new):
     g = new(); check('10 teams', g.on.locator('#teams button').count() == 10); g.on.click('#tabs button[value=MLB]'); check('30 teams', g.on.locator('#teams button').count() == 30)
+    ways = "['#code', 'footer a'].map((q) => document.querySelector(q)).map((a) => a.checkVisibility() && a.href)"; check('the code and the other site can be reached', g.on.evaluate(ways) == ['https://github.com/YUjinEDU/last-licks', 'https://yujinedu.github.io/rain-delay/'], g.on.evaluate(ways))
     check('the menu scrolls', g.on.evaluate("(() => { const e = document.getElementById('menu'); e.scrollTop = 9999; return e.scrollTop > 0 || e.scrollHeight <= e.clientHeight; })()"))
-    g.on.click('#solo button[value=bat]'); g.until("s.mode === 'pitch' && s.t > .2"); g.put('g.half.runs = 9'); g.on.click('#quit'); once = g.peek('s.mode'); g.on.click('#quit')
+    g.on.click('#solo button[value=bat]'); g.until("s.mode === 'pitch' && s.t > .2"); check('but not in the middle of a game', g.on.evaluate(ways) == [False, False]); g.put('g.half.runs = 9'); g.on.click('#quit'); once = g.peek('s.mode'); g.on.click('#quit')
     check('leaving takes two presses', once != 'menu' and g.peek('s.mode') == 'menu'); check('a record is kept when leaving', g.on.evaluate("localStorage['licks-runs']") == '9'); check('the keyboard is back on the button', g.on.evaluate('document.activeElement.id') == 'go')
     g.on.evaluate("localStorage.setItem('licks-beaten', '5'); localStorage.setItem('licks-runs', '\"abc\"')"); g = Game(g.page, g.page.url); check('broken saved data does no harm', g.on.locator('#teams button').count() == 10)
 
