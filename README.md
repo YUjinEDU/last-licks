@@ -29,6 +29,7 @@ The strike zone has nine spots. The painted band is the way the bat will go, dar
 
 **Batting.** On a phone, hold a thumb anywhere on the screen and drag: the bat moves along with it. Let go when the ball reaches the plate, and you swing. With a mouse, the bat follows the pointer and a click swings.
 
+- The whole game slows down as the ball comes near, so you can see where it ends and bring the bat there. The better the team, the less it slows.
 - Under the ball it goes up, over the ball it stays on the ground. At the handle there is no power, past the end you miss.
 - The catcher, 2, sits on the side where the ball will go. Watch the ball for high or low.
 - A yellow ring is a ball. Do not swing: on a phone, just keep holding until it has gone by. After four of them you walk. Their pitcher tires, too, and then he misses more often.
