@@ -90,8 +90,8 @@ test('a breaking ball comes from another place, at least a cell and a half away 
 
 test('the words say what happened', () => {
   const { why } = words.ko, curve = { x: 1, y: -1, kind: 'curve' };
-  assert.match(why(curve, { off: 0, x: 1, y: 1 }), /커브.*아래/); assert.match(why(curve, { off: .05, x: 1, y: -1 }), /커브.*늦었/); assert.match(why({ x: -1, y: 1, kind: 'slider' }, { off: 0, x: 1, y: 1 }), /슬라이더.*왼쪽/); assert.match(why({ x: 1, y: 1, kind: 'fast' }, null, true), /직구.*꼼짝/);
-  assert.match(why({ x: 1, y: -1, kind: 'fork', ball: true }, { off: 0, x: 1, y: -1 }), /포크볼.*떨어지는 볼/); assert.match(words.en.why({ ...curve, ball: true, missed: true }, null), /Curve.*Good eye/);
+  assert.match(why(curve, { off: 0, x: 1, y: 1 }), /커브.*아래/); assert.match(why({ x: 1, y: 0, kind: 'fast' }, { off: 0, x: 0, y: 0 }), /직구.*배트 끝/); assert.match(why(curve, { off: .05, x: 1, y: -1 }), /커브.*늦었/); assert.match(why({ x: -1, y: 1, kind: 'slider' }, { off: 0, x: 1, y: 1 }), /슬라이더.*손잡이/); assert.match(why({ x: 1, y: 1, kind: 'fast' }, null, true), /직구.*꼼짝/);
+  assert.match(why(thrownAt(LOW, MARKS[2]), { off: 0, x: 1, y: -1 }), /포크볼.*떨어지는 볼/); assert.match(words.en.why({ ...curve, ball: true, missed: true }, null), /Curve.*Good eye/);
 });
 
 test('both languages say the same things, and no word of one is in the other', () => {

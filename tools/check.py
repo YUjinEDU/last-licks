@@ -17,11 +17,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-# m: the game. ev(kind, cell): a finger on a cell, seen from the middle of the zone on the screen.
-HANDS = """async () => { window.m = await import('./js/main.js'); const v = await import('./js/view.js');
-  const scan = (f, n) => { let a = 0, b = n; while (b - a > 1) { const c = (a + b) / 2; f(c) ? b = c : a = c; } return b; };
-  window.mid = () => [scan((x) => v.cellAt(x, 5, false).x > 0, innerWidth), scan((y) => v.cellAt(5, y, false).y < 0, innerHeight)];
-  window.ev = (kind, c) => { const [x, y] = mid(); document.getElementById('field').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, isPrimary: true, pointerType: 'touch', pointerId: 7, clientX: x + c.x * 55, clientY: y - c.y * 55 })); }; }"""
+# m: the game. ev(kind, cell): a thumb on a cell, seen from the middle of the zone on the screen, which is as large as `unit`. drag(cell): a thumb goes down and brings the bat there.
+HANDS = """async () => { window.m = await import('./js/main.js'); const v = await import('./js/view.js'), { place } = await import('./js/rules.js');
+  const scan = (f, n) => { let a = 0, b = n; while (b - a > .5) { const c = (a + b) / 2; f(c) ? b = c : a = c; } return b; };
+  const [l, r, t, b] = [scan((x) => v.cellAt(x, 5).x > -1, innerWidth), scan((x) => v.cellAt(x, 5).x > 0, innerWidth), scan((y) => v.cellAt(5, y).y < 1, innerHeight), scan((y) => v.cellAt(5, y).y < 0, innerHeight)];
+  window.unit = [r - l, b - t]; window.mid = () => [(l + r) / 2, (t + b) / 2];
+  window.ev = (kind, c) => { const [x, y] = mid(); document.getElementById('field').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, isPrimary: true, pointerType: 'touch', pointerId: 7, clientX: x + c.x * unit[0], clientY: y - c.y * unit[1] })); };
+  window.drag = (c) => { const { cell } = m.peek(); ev('pointerdown', { x: 0, y: 0 }); ev('pointermove', { x: c.x - cell.x, y: c.y - cell.y }); }; window.place = place; }"""
 failed = []
 
 
@@ -58,14 +60,15 @@ class Game:
         """Ends their half with so many runs."""
         self.throw(ms=170, half=f'g.half.outs = 3; g.half.runs = {them}'); self.until('!g.top')
 
-    def swing_on_time(self):
-        self.on.evaluate("(() => { const f = () => { const s = m.peek(); if (s.mode !== 'pitch') return; if (s.t >= s.cross - .004) ev('pointerdown', s.thrown); else requestAnimationFrame(f); }; f(); })()")
+    def swing_on_time(self, late=0):
+        """Brings the bat to the ball and lifts the thumb."""
+        self.on.evaluate("(late) => { let down = false; const f = () => { const s = m.peek(); if (s.mode !== 'pitch') return; if (!down && s.t > .9) { drag(place(s.thrown)); down = true; } if (s.t >= s.cross + late - .004) ev('pointerup', { x: 0, y: 0 }); else requestAnimationFrame(f); }; f(); }", late)
 
 
 def pitching(new):
     g = new(); box = g.on.locator('#go').bounding_box(); g.page.touchscreen.tap(box['x'] + 90, box['y'] + 25); g.wait(150)
     check('a tap on the button starts a game', g.peek('s.mode') == 'break')
-    for name, cell, ms, kind in (('short: a fastball', (-1, 1), 330, 'fast'), ('longer: a curve to a low cell', (1, -1), 660, 'curve'), ('longer: a slider to a high cell', (1, 1), 660, 'slider')):
+    for name, cell, ms, kind in (('short: a fastball', (-1, 1), 330, 'fast'), ('longer: a curve to a low cell', (1, -1), 660, 'curve'), ('longer: a slider to a high cell', (1, 1), 660, 'slider'), ('longest: a curve to the very middle', (0, 0), 990, 'curve')):
         g.aim(); g.press(*cell); g.wait(ms); g.lift(); v = g.peek('s.thrown'); check(name, (v['x'], v['y'], v['kind']) == (*cell, kind), v); g.until("s.mode !== 'pitch'")
     g.aim(); g.press(); g.wait(40); g.lift(); check('a quick tap throws nothing', g.peek('s.mode') == 'aim')
     g.wait(400); g.press(); g.wait(1350); v = g.peek('s.thrown'); g.lift(); check('held too long: it hangs in the middle', v.get('slip') and v['x'] == 0, v)
@@ -78,8 +81,8 @@ def pitching(new):
 
 def innings(new):
     g = new(); g.on.click('#go'); g.bat(1); check('the sides change', g.peek('g.them') > 0 and g.peek('!g.top'))
-    g.until("s.mode === 'pitch' && s.t > .1 && s.t < .6"); g.press(-1, -1); g.lift(); check('a press before the ball leaves only moves the bat', g.peek('[s.mode, s.cell]') == ['pitch', {'x': -1, 'y': -1}])
-    g.put('Object.assign(g.half, { outs: 2, strikes: 2, balls: 0, runs: g.them })'); g.put('Object.assign(s.thrown, { ball: false })'); g.until("s.mode !== 'pitch'"); g.until('g.inning === 2'); g.wait(400)
+    g.until("s.mode === 'pitch' && s.t > .1 && s.t < .6"); g.on.evaluate('drag({ x: -1, y: 1 })'); g.lift(); check('a thumb lifted before the ball leaves only moves the bat', g.peek('[s.mode, Math.round(s.cell.x * 9), Math.round(s.cell.y * 9)]') == ['pitch', -9, 9], g.peek('s.cell'))
+    g.put('Object.assign(g.half, { outs: 2, strikes: 2, balls: 0, runs: g.them })'); g.put('Object.assign(s.thrown, { ball: false })'); g.swing_on_time(.125); g.until("s.mode !== 'pitch'"); check('a thumb lifted long after the ball is no swing', g.peek('!s.swung')); g.until('g.inning === 2'); g.wait(400)
     check('even: once more with a runner on second', g.peek('[g.top, g.them === g.me, g.half.bases]') == [True, True, [False, True, False]])
     g.bat(1); g.until("s.mode === 'pitch' && s.t > .1"); g.put('Object.assign(g.half, { outs: 2, strikes: 2, runs: 0 }); Object.assign(s.thrown, { ball: false })'); g.until("s.mode === 'menu'"); check('behind after three outs: lost', g.peek('g.end') == 'lose', g.text('#card'))
 
@@ -127,10 +130,10 @@ def perfect(new):
 def keyboard(new):
     g = new(viewport={'width': 1280, 'height': 800}, touch=False); keys = g.page.keyboard; g.on.focus('#go'); keys.press('Enter'); g.aim(); seen = []
     for k in ('ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Digit0'): keys.press(k); seen.append(g.peek('[s.cell.x, s.cell.y]'))
-    check('the arrows choose a cell', seen == [[-1, -1], [-1, 1], [1, 1], [1, -1], [1, -1]], seen); keys.down('Space'); g.wait(330); keys.up('Space'); check('space throws', g.peek('s.thrown.kind') == 'fast', g.peek('s.thrown'))
-    keys.press('Escape'); keys.press('Escape'); check('escape leaves', g.peek('s.mode') == 'menu'); g.on.click('#solo button[value=bat]'); g.until("s.mode === 'pitch' && s.t > .1"); x, y = g.on.evaluate('mid()'); seen = []
-    for dx, dy in ((200, 100), (-200, 100), (-200, -100), (5, 5)): g.page.mouse.move(x + dx, y + dy); seen.append(g.peek('[s.cell.x, s.cell.y]'))
-    check('the bat follows the mouse', seen == [[1, -1], [-1, -1], [-1, 1], [0, 0]], seen); g.until('s.t >= s.cross - .02'); keys.press('Space'); check('space swings', g.peek('!!s.swung'))
+    check('the arrows choose a cell', seen == [[0, -1], [0, 0], [1, 0], [1, -1], [0, 0]], seen); keys.down('Space'); g.wait(330); keys.up('Space'); check('space throws', g.peek('s.thrown.kind') == 'fast', g.peek('s.thrown'))
+    keys.press('Escape'); keys.press('Escape'); check('escape leaves', g.peek('s.mode') == 'menu'); g.on.click('#solo button[value=bat]'); g.until("s.mode === 'pitch' && s.t > .1"); (x, y), (a, b) = g.on.evaluate('[mid(), unit]'); seen = []
+    for dx, dy in ((1, -1), (-1, -1), (-.5, .5), (0, 0), (3, 3)): g.page.mouse.move(x + dx * a, y - dy * b); seen.append(g.peek('[s.cell.x, s.cell.y].map((v) => Math.round(v * 5) / 5)'))
+    check('the bat follows the mouse', seen[:2] + seen[3:] == [[1, -1], [-1, -1], [0, 0], [1.8, 2.2]] and seen[2] in ([-.4, .4], [-.6, .6], [-.4, .6], [-.6, .4]), seen); g.page.mouse.move(x, y); g.until('s.t >= s.cross - .02'); keys.press('Space'); check('space swings', g.peek('!!s.swung'))
 
 
 def away(new):
