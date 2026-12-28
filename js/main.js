@@ -12,6 +12,7 @@ import { INK, RED, apart, cellAt, draw, inks, look, mine, over, size } from './v
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s after the plate until nobody can swing any more
+const SLOW = { homer: .45, line: .28, fly: .28 };                 // s that the ball takes to gather speed off the bat; .12 for the others
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), rand = Math.random, called = (team) => team[lang], now = () => performance.now() / 1000;
 
 const saved = { runs: 0, row: 0, beaten: [], quiet: 0 };                   // the best number of runs, of batters in a row, the teams beaten so far, and 1 if the sound is off
@@ -33,7 +34,7 @@ function board() {
 // mode: 'menu' (a card is up), 'break' (a word between two halves), 'aim' (I choose a cell), 'hold' (the button is down), 'pitch' (the ball is on its way), 'gone' (it went by), 'play'
 // soon: the cell of a press that came before its time and still lasts. hint: what to say when the last word has been read.
 // Times in a pitch are s from t0. cell: where my bat or my next pitch goes. swung: the swing { off, x, y } of whoever bats, null if there is none.
-let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
+let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, slow = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
 let past = [], want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, soon = null, live = false, colours;
 const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
 
@@ -118,16 +119,22 @@ function settle(s) {
   }
   // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
   const kind = r.ball.type, big = kind === 'homer', at = t0 + s; look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
-  // held: the ball waits while the whole swing of .14 s comes round.
-  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held; if (big) shake = t0;
+  // held: the ball waits while the whole swing of .14 s comes round. Then it leaves slowly, see acted(); a ball that stays in the park does not tell yet whether it is caught.
+  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk || field ? 0 : .08; slow = calm || r.walk ? 0 : SLOW[kind] ?? .12; t0 = at + held + .69 * slow; if (big) shake = at + held;
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
-  if (r.walk) sound.play.glove(); else sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
+  if (r.walk) sound.play.glove(); else sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, Math.max(0, held - .02));
   const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
   const when = r.walk ? .02 : hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
   later = { at: t0 + when, run() {
     word(!hit ? outs > 1 ? W.dp : W.out : !field ? hit : big ? W.HRagainst : W.hit(hit), [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good);
     if (good) hit ? sound.play.cheer(big ? 1 : r.walk ? .2 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
   } };
+}
+
+/** Drawn time of a play, s after t0: the bat comes round, the ball creeps off it and gathers speed (for the time `slow`, .31 of which is after t0), then everything runs HASTE times as fast as it is drawn. */
+function acted(s) {
+  const u = slow ? s / slow + .69 : s < 0 ? -1 : 1;
+  return CONTACT + (u > 1 ? s * HASTE : u > 0 ? HASTE * slow * (.08 * u + .23 * u ** 4) : held && (s + .69 * slow) * .14 / held);
 }
 
 // ------------------------------------------------------------------ the menu and the card at the end
@@ -194,7 +201,8 @@ function frame() {
   const due = cross + (g?.top && swung ? swung.off : LATE);
   if (mode === 'pitch' && s >= due) settle(due); else if (['play', 'gone', 'break'].includes(mode) && s > ends) next(t);
   s = t - t0; const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());
-  const at = !live ? s : CONTACT + (s < 0 ? s * (g?.top ? 0 : .14 / held) : s * HASTE); draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s));
+  const at = live ? acted(s) : s, near = live && slow ? Math.sin(Math.PI * clamp(s / slow + .69)) * slow * .6 : 0;          // the picture comes a little closer while the ball is slow
+  draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s), near && { by: 1 + near, at: scene.ballAt(CONTACT).xy });
 }
 addEventListener('resize', () => { size(); look(eased()); });
 /** The clock stands while nobody looks: it is moved on by the time away. A button that was down is up again without a pitch, and a pitch of theirs starts once more. */
