@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as bot from '../js/bot.js';
 import { next, retired, start, tire, total, walkOff } from '../js/match.js';
+import { place } from '../js/rules.js';
 import { TEAMS } from '../js/teams.js';
 import { PEOPLE, play } from '../tools/balance.mjs';
 
@@ -33,7 +34,7 @@ const many = (n, f) => { let k = 0; for (let i = 0; i < n; i++) k += f(); return
 const [fast, curve, fork] = [[{ x: -1, y: 1 }, 0], [{ x: 1, y: -1 }, 1], [{ x: 1, y: -1 }, 2]].map(([c, i]) => bot.thrownAt(c, bot.MARKS[i]));
 
 test('a pitch he waits for is hit, another one fools him, and he learns', () => {
-  const b = bot.batter(TEAMS[0], 3), good = (thrown, want) => many(500, () => { const s = bot.swing(b, thrown, want, 2, [], rand); return Math.abs(s.off) < .036 && s.x === thrown.x && s.y === thrown.y; });
+  const b = bot.batter(TEAMS[0], 3), good = (thrown, want) => many(500, () => { const s = bot.swing(b, thrown, want, 2, [], rand); return Math.abs(s.off) < .036 && Math.abs(s.x - place(thrown).x) < .6 && Math.abs(s.y - place(thrown).y) < .5; });
   assert.ok(good(fast, fast) > .55 && good(curve, curve) > .55, 'waited for: ' + good(fast, fast)); assert.ok(good(fast, curve) < .3 && good(curve, fast) < .3, 'not waited for');
   const past = [fast, curve, fast, curve, fast], seen = many(400, () => { const w = bot.guess({ contact: 5 }, 0, past, rand); return w.kind === 'curve' && w.x === 1 && w.y === -1; }); assert.ok(seen > .6, 'he knows that a curve always comes after a fast one: ' + seen);
 });

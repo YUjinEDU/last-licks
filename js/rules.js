@@ -1,25 +1,33 @@
 // What a swing does. Where the pitch is, where the bat is and the moment of the swing decide everything: there is no chance in here.
-// The strike zone has four cells. x: -1 inside, 1 outside. y: 1 high, -1 low. 0 and 0 is the middle: a pitch there can be reached from every cell,
-// a bat there reaches every cell but has no power. A pitch with ball: true ends just off the zone, beyond its cell. Angles are degrees from straightaway center, minus is left field. Feet as in field.js, times in seconds.
+// The strike zone has nine cells, each 1 wide and 1 high. x: -1 inside, 1 outside. y: 1 high, -1 low. 0 and 0 is the very middle; an edge of the zone is at 1.5.
+// A pitch belongs to a cell, x and y, and crosses the plate there, unless it has a place of its own, `at`: a pitch with ball: true ends off the zone.
+// A bat comes round level, from the side of the batter to a little beyond x, at the height y. Its x and y can be anything between the cells.
+// Angles are degrees from straightaway center, minus is left field. Feet as in field.js, times in seconds.
 import { readEvent } from './play.js';
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
 
 const MISS = 0.1, TURN = 420, PULL = 20;          // a swing further off than this misses; degrees for each second early or late; degrees an inside pitch goes to the left
-const SOLID = 0.036, FAIR = 0.062;                // how far from the best moment
-export const HOMER = 0.016;                       // the same for a home run by the player; the other teams have less room
+const SOLID = 0.038, FAIR = 0.066;                // how far from the best moment
+export const HOMER = 0.017;                       // the same for a home run by the player; the other teams have less room
+/** The way of the bat in cells: half its height, how far it goes beyond its best spot, and how large the ball is. They touch in the picture whenever they touch here. */
+export const PATH = { half: 0.5, end: 0.5, ball: 0.4 };
+const FREE = { x: 0.6, y: 0.5 }, COST = 0.03;     // cells off the best spot that cost nothing; what each cell more costs, as if the swing were so many s further off
 
-/** Which way the bat misses the cell: beside it, above or below it. */
-export const wrong = (bat, thrown) => ({ x: bat.x * thrown.x < 0, y: bat.y * thrown.y < 0 ? bat.y : 0 });
+/** Where a pitch crosses the plate. */
+export const place = (thrown) => thrown.at ?? thrown;
+const from = (bat, thrown) => { const p = place(thrown); return { x: p.x - bat.x, y: p.y - bat.y }; };
+/** What is wrong with the way of the bat. y: 1 the ball is above it, -1 below. x: 1 the ball is out at the end, -1 in at the handle. */
+export const wrong = (bat, thrown) => { const { x, y } = from(bat, thrown); return { x: x > PATH.end ? 1 : x < -1 ? -1 : 0, y: Math.abs(y) > PATH.half ? Math.sign(y) : 0 }; };
 
-/** What the bat does to the ball. off: seconds late (+) or early (-) against the ball crossing the plate. bat, thrown: { x, y }. */
+/** What the bat does to the ball. off: seconds late (+) or early (-) against the ball crossing the plate. bat: { x, y }. */
 export function meet(off, bat, thrown, homer = HOMER) {
   if (thrown.ball) homer = -1;                    // nobody hits a ball off the zone out of the park
-  const w = wrong(bat, thrown), turn = off * TURN + thrown.x * PULL, by = Math.abs(off) + (!bat.x && thrown.x ? 0.022 : 0) + (thrown.ball ? 0.03 : 0);
-  if (w.x && w.y || Math.abs(off) > (thrown.ball ? MISS / 2 : MISS) || w.y && by > SOLID) return { type: 'miss' };
+  const { x, y } = from(bat, thrown), w = wrong(bat, thrown), turn = off * TURN + thrown.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x) + more(y, FREE.y) + (thrown.ball ? 0.03 : 0);
+  if (x > PATH.end + PATH.ball || Math.abs(y) > PATH.half + PATH.ball || Math.abs(off) > (w.y ? FAIR : thrown.ball ? MISS / 2 : MISS)) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
-  if (w.y > 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
-  if (w.y < 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
+  if (w.y < 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
+  if (w.y > 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
   if (w.x) return by <= HOMER ? { type: 'line', turn, feet: 215 } : off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };         // off the end or the handle
   if (by <= homer) return { type: 'homer', turn, feet: 440 };
   homer = Math.max(0, homer);
