@@ -9,7 +9,7 @@ const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
 
 const MISS = 0.1, TURN = 420, PULL = 20;          // a swing further off than this misses; degrees for each second early or late; degrees an inside pitch goes to the left
 const SOLID = 0.038, FAIR = 0.066;                // how far from the best moment
-export const HOMER = 0.017;                       // the same for a home run by the player; the other teams have less room
+export const HOMER = 0.012;                       // the same for a home run by the player; the other teams have less room
 /** The way of the bat in cells: half its height, how far it goes beyond its best spot, and how large the ball is. They touch in the picture whenever they touch here. */
 export const PATH = { half: 0.5, end: 0.5, ball: 0.4 };
 const FREE = { x: 0.6, y: 0.5 }, COST = 0.03;     // cells off the best spot that cost nothing; what each cell more costs, as if the swing were so many s further off

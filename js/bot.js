@@ -28,7 +28,14 @@ export function seems(p) {
   const { x, y } = place(p), [dx, dy] = KINDS[p.kind].bends ?? [0, 0];
   return p.missed || p.slip ? { x, y } : { x: x > 0 ? x - dx : x + dx, y: y + dy };
 }
-export const TURNS = 0.65;                                     // how much of the way it has come when everybody can see that
+export const TURNS = 0.62;                                     // how much of the way it has come when everybody can see that
+/** When the player bats, the whole game slows down as the ball comes near: how much of the way it has come by then, and s of the game after s real seconds.
+    slow: how fast it runs, compared with 1, between two moments of the game. It eases into that for EASES s. */
+export const NEAR = 0.72; const EASES = 0.12;
+export function slowed(s, from, to, slow) {
+  const v = s - from, lost = (1 - slow) * EASES / 2; if (v <= 0) return s;
+  return Math.max(Math.min(to, from + (v < EASES ? v - lost * (v / EASES) ** 2 : v * slow + lost)), to + v - (to - from - lost) / slow);
+}
 
 // ------------------------------------------------------------------ the player pitches
 export const FULL = 1.2, MARKS = [0.33, 0.66, 0.99], TAP = 0.15; // s until the gauge is full; s to hold for the three pitches; whoever holds shorter than a TAP throws nothing
@@ -71,13 +78,13 @@ export function swing(b, thrown, want, strikes, past, rand) {
 }
 
 // ------------------------------------------------------------------ the player bats
-/** A pitch of theirs. fast: s of a straight one. missed, bends: how often it misses the zone, and how often it is not a straight one. shows: how much of the way the ball has come when the page tells the cell. middle: how often it is not beside, and not above or below, the middle. */
-function theirs(fast, missed, bends, shows, middle, rand) {
+/** A pitch of theirs. fast: s of a straight one. missed, bends: how often it misses the zone, and how often it is not a straight one. shows: how much of the way the ball has come when the page tells the cell. middle: how often it is not beside, and not above or below, the middle. slow: how fast the game runs as it comes near. */
+function theirs(fast, missed, bends, shows, middle, slow, rand) {
   const spot = () => rand() < middle ? 0 : rand() < 0.5 ? -1 : 1, x = spot(), y = spot(), kind = CHOICE[y][rand() < bends ? rand() < 0.6 ? 1 : 2 : 0], out = rand() < missed;
-  return { x, y, kind, travel: fast * (1 + 0.8 * (KINDS[kind].travel / KINDS.fast.travel - 1)), shows, ...out ? { missed: true, ...beyond(x, y, rand() < 0.5) } : kind === 'fork' && beyond(x, y) };
+  return { x, y, kind, travel: fast * (1 + 0.8 * (KINDS[kind].travel / KINDS.fast.travel - 1)), shows, slow, ...out ? { missed: true, ...beyond(x, y, rand() < 0.5) } : kind === 'fork' && beyond(x, y) };
 }
 const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
-/** A better arm is quicker, bends more pitches and hides them longer. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
-export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.065 * arm) * (1.12 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.18 + 0.07 * arm, 0.2 + 0.07 * arm, 0.6 - 0.08 * arm, rand); }
-/** The batting challenge: slow and straight at first, quicker with every batter. n: which one, from 1. */
-export const quicker = (n, count, rand) => theirs(Math.max(0.66, 1.15 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n > 3 ? 0.35 : 0, Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.2, 0.6 - 0.04 * n), rand);
+/** A better arm is quicker, bends more pitches, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
+export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.065 * arm) * (1.12 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.18 + 0.07 * arm, 0.2 + 0.07 * arm, 0.6 - 0.08 * arm, 0.3 + 0.05 * arm, rand); }
+/** The batting challenge: slow and straight at first, quicker with every batter, and with less and less slow motion. n: which one, from 1. */
+export const quicker = (n, count, rand) => theirs(Math.max(0.66, 1.15 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n > 3 ? 0.35 : 0, Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.2, 0.6 - 0.04 * n), Math.min(1, 0.31 + 0.05 * n), rand);

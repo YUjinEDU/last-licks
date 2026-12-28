@@ -66,12 +66,12 @@ function gauge({ t, row, left }) {
   const [a, c] = at(flat ? (last + FULL) / 2 : FULL); say(WORDS.hangs, a, c + (flat ? 1.05 : -1) * px, px * .85, RED);
 }
 
-/** strokes: Scene.frame(). plate: { alpha, bat, hides, ball, gauge }, or null while nobody pitches. close: { by, at }, how much larger all of it is and the point that stays where it is. */
-export function draw(strokes, shake, plate, close) {
+/** strokes: Scene.frame(). plate: { alpha, bat, hides, ball, gauge }, or null while nobody pitches. */
+export function draw(strokes, shake, plate) {
   const k = g.canvas.width / cam.w, key = Object.values(cam).join();
   if (key !== seen) { const f = ground(cam); lines = [new Path2D(f.thin), new Path2D(f.bags)]; seen = key; }
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = PAPER; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
-  g.setTransform(k, 0, 0, k, Math.sin(shake * 60) * shake * 40 * k, Math.cos(shake * 47) * shake * 30 * k); if (close) { const { by, at: [x, y] } = close; g.transform(by, 0, 0, by, x - x * by, y - y * by); } g.lineCap = g.lineJoin = 'round';
+  g.setTransform(k, 0, 0, k, Math.sin(shake * 60) * shake * 40 * k, Math.cos(shake * 47) * shake * 30 * k); g.lineCap = g.lineJoin = 'round';
   g.globalAlpha = .4; g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(lines[0]); g.globalAlpha = 1; g.fillStyle = WHITE; g.fill(lines[1]); g.stroke(lines[1]);
   if (plate) board(plate);
   for (const s of strokes) {

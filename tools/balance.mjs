@@ -33,12 +33,13 @@ export const PITCHES = {
   'all off': (s) => ({ ...far(s), off: true }), 'off at two strikes': (s, n, past, half) => half.strikes === 2 ? { ...far(s), off: true } : PITCHES.reads(s, n, past, half),
 };
 function bats(p, t) {
-  const off = bell() * p.hand * (t.kind === 'fast' ? 1 : 1.25);
+  // The game runs slowly while the ball is near: there is more time to see, and the same slip of the hand is a smaller one on the clock of the game. Not as much smaller as the game is slower, because a slow ball is harder to time. The bat gets nearer to the ball, too.
+  const slow = Math.sqrt(t.slow), last = (bot.NEAR - bot.TURNS + (1 - bot.NEAR) / t.slow) * t.travel, off = bell() * p.hand * slow * (t.kind === 'fast' ? 1 : 1.25);
   if (p.bats === 'never') return null; if (p.bats === 'middle') return { off, x: 0, y: 0 }; if (p.bats === 'one cell') return { off, x: 1, y: -1 };
   // The ring helps: whoever has .4 s after it comes up seldom goes to the wrong cell, and half of those who miss the turn see it by the ring if they have .3 s left. Whoever sees nothing stays near the middle.
-  const eye = p.eye + (.97 - p.eye) * Math.min(1, Math.max(0, ((1 - t.shows) * t.travel - .2) / .2)), late = p.late + (1 - p.late) * .5 * Math.min(1, Math.max(0, ((1 - bot.TURNS) * t.travel - .15) / .15));
+  const eye = p.eye + (.97 - p.eye) * Math.min(1, Math.max(0, ((bot.TURNS - t.shows) * t.travel + last - .2) / .2)), late = p.late + (1 - p.late) * .5 * Math.min(1, Math.max(0, (last - .15) / .15));
   if (t.ball && rand() < (t.missed ? eye : late)) return null;
-  const first = bot.seems(t), end = place(t), get = (k) => (rand() < eye ? first[k] === end[k] || rand() < late ? end[k] : Math.max(-1.5, Math.min(1.5, first[k])) : one([0, 0, 1, -1])) + bell() * p.aim, y = get('y'); return { off, x: p.bats === 'only height' ? p.at ?? .6 : get('x'), y };
+  const first = bot.seems(t), end = place(t), get = (k) => (rand() < eye ? first[k] === end[k] || rand() < late ? end[k] : Math.max(-1.5, Math.min(1.5, first[k])) : one([0, 0, 1, -1])) + bell() * p.aim * slow, y = get('y'); return { off, x: p.bats === 'only height' ? p.at ?? .6 : get('x'), y };
 }
 export function play(mode, them, p, log = {}) {
   let g = start(mode, them), n = 0; const past = [], salt = rand() * 1000;

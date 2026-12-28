@@ -45,6 +45,14 @@ test('a ball off the zone: some chase it, better batters less often, and nobody 
   assert.equal(many(200, () => !bot.swing({ contact: 3 }, bot.thrownAt({ x: 1, y: 1 }, bot.FULL), fast, 0, [], rand)), 0, 'nobody lets a gift go');
 });
 
+test('the slow clock of a pitch: it never jumps or goes back, runs slowly between two moments and normally before and after', () => {
+  for (const slow of [.35, .55, 1]) for (const [from, to] of [[1.1, 1.4], [1.3, 1.75]]) {
+    const at = (s) => bot.slowed(s, from, to, slow), speed = (s) => (at(s + 1e-5) - at(s)) / 1e-5; let past = 0; for (let s = 0; s < 4; s += .001) { const v = at(s) - past; assert.ok(v > -1e-9 && v < .0010001, `${slow} ${s} ${v}`); past = at(s); }
+    assert.equal(at(1), 1); let s = from; while (at(s) < to - .02) s += .001; assert.ok(Math.abs(speed(s) - slow) < 1e-6); assert.ok(Math.abs(speed(s + .2) - 1) < 1e-6); assert.ok(at(from + .06) >= from + .06 * slow, 'it slows down gently');
+  }
+  const none = { balls: 0, strikes: 0 }, slow = (team) => bot.throws(team, 1, none, rand).slow, by = [...TEAMS].sort((a, b) => bot.mark(a, 'arm') - bot.mark(b, 'arm')); assert.ok(slow(by[0]) < slow(by.at(-1)) && slow(by.at(-1)) < .6); assert.ok(bot.quicker(1, none, rand).slow < .4 && bot.quicker(20, none, rand).slow === 1);
+});
+
 test('pitchers tire: mine loses green, theirs misses more, and a new inning gives a little back', () => {
   let g = start('match', TEAMS[0]); for (let i = 0; i < 9; i++) g = tire(g, 1); assert.ok(Math.abs(g.left.me - .5) < 1e-9 && g.left.them === 1); for (let i = 0; i < 99; i++) g = tire(g, 1); assert.equal(g.left.me, 0);
   g = with_({ ...g, top: false, them: 0, left: { me: .1, them: .95 } }, { outs: 3 }); assert.deepEqual(g.left, { me: .4, them: 1 }); assert.equal(tire({ ...g, top: false }, 1).left.me, .4);
