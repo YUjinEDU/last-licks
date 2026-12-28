@@ -159,7 +159,7 @@ export class Scene {
       const h = (u ** 0.85) * f.bounces;
       up = mix(up, 3 * s + Math.abs(Math.cos(h * Math.PI)) * 11 * s * (1 - 0.6 * u), clamp(u * 8) * clamp((1 - u) * 8));
     }
-    const off = u - u ** 5, [bx, by] = f.bend ?? [0, 0];            // a breaking ball: on the way to another place at first
+    const off = u - u ** 6, [bx, by] = f.bend ?? [0, 0];            // a breaking ball: on the way to another place at first
     return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + bx * off, gy - up - by * off], ground, flying: u < 1 };
   }
 

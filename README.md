@@ -1,6 +1,6 @@
 # Last Licks
 
-**One inning of baseball in your browser, against 40 teams.** Pick a corner and pitch. Pick a corner and swing. · [한국어](README.ko.md)
+**One inning of baseball in your browser, against 40 teams.** Pitch to nine spots. Then put your bat on the ball. · [한국어](README.ko.md)
 
 **[Play now](https://yujinedu.github.io/last-licks/)**: no install, no account, no ads. Phone or computer. A game takes a minute or two.
 
@@ -14,25 +14,26 @@ No game tonight? [Rain Delay](https://yujinedu.github.io/rain-delay/) has three 
 
 ## How to play
 
-The strike zone has four corners. The painted one is where the bat goes, the ring is where the ball goes. The whole screen is split the same way, so you need not aim for the zone itself.
+The strike zone has nine spots. The painted band is the way the bat will go, darker where it hits best. The ring is where the ball goes. Where the ring touches the band, bat meets ball.
 
-**Pitching.** Hold a corner and let go in the green. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
+**Pitching.** Hold a spot and let go in the green. The whole screen is split into nine, so you need not aim for the zone itself. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
 
-| Hold | High corner | Low corner |
-|---|---|---|
-| short | **Fastball** | **Fastball** |
-| longer | **Slider**: heads for the wrong side, then breaks into its corner | **Curve**: comes from the corner above |
-| longest | **Changeup**: straight, but slow | **Splitter**: looks like a strike, drops out of the zone |
+| Hold | High | Middle | Low |
+|---|---|---|---|
+| short | **Fastball** | **Fastball** | **Fastball** |
+| longer | **Slider**: heads for the wrong side, then breaks across | **Slider** | **Curve**: starts high and drops |
+| longest | **Changeup**: straight, but slow | **Curve** | **Splitter**: looks like a strike, drops out of the zone |
 
-- You see the corner the batter is sitting on. Batters of the better teams hide it more often, and they notice your habits.
+- You see the way the batter's bat will go. Throw it above, below or past the end. Batters of the better teams hide it more often, and they notice your habits.
 - Every pitch tires your pitcher, breaking balls more than others. The more tired, the less green.
 
-**Batting.** Press the corner of the ball when it reaches the plate. You can move the bat before that. In the middle it reaches every corner, but never for a home run.
+**Batting.** On a phone, hold a thumb anywhere on the screen and drag: the bat moves along with it. Let go when the ball reaches the plate, and you swing. With a mouse, the bat follows the pointer and a click swings.
 
+- Under the ball it goes up, over the ball it stays on the ground. At the handle there is no power, past the end you miss.
 - The catcher, 2, sits on the side where the ball will go. Watch the ball for high or low.
 - A yellow ring is a ball. Do not swing, and after four of them you walk. Their pitcher tires, too, and then he misses more often.
 
-**Keyboard**: arrow keys for the corner, space to pitch and swing, `0` puts the bat in the middle.
+**Keyboard**: arrow keys move the spot or the bat, space pitches and swings, `0` goes to the middle.
 
 ## Run it
 

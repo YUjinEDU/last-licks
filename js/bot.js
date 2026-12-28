@@ -15,15 +15,15 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 
 // ------------------------------------------------------------------ a pitch: { x, y, kind, travel, at, ball, missed }
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
-// travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside or above its end it seems to go at first. A changeup is only slow.
+// travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.62, cost: 1 }, slider: { travel: 0.74, cost: 1.3, bends: [2, 0] }, change: { travel: 0.9, cost: 1 }, curve: { travel: 0.87, cost: 1.3, bends: [0, 2.2] }, fork: { travel: 0.69, cost: 1.6, bends: [0, 1.5] },
+  fast: { travel: 0.62, cost: 1 }, slider: { travel: 0.74, cost: 1.3, bends: [2, 0] }, change: { travel: 0.9, cost: 1 }, curve: { travel: 0.87, cost: 1.3, bends: [1.2, 2.2] }, fork: { travel: 0.69, cost: 1.6, bends: [0, 1.5] },
 };
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
 export const CHOICE = { 1: ['fast', 'slider', 'change'], 0: ['fast', 'slider', 'curve'], [-1]: ['fast', 'curve', 'fork'] };
 /** Off the zone, as near to a cell as can be, but never on the side of the batter, who stands there. other: the second way out. */
 const beyond = (x, y, other) => ({ ball: true, at: x > 0 && (other || !y) ? { x: 2, y } : { x, y: 2 * (y || (other ? -1 : 1)) } });
-/** Where it seems to go until it breaks. A slider comes from the inside, but not to the cells next to the batter. */
+/** Where it seems to go until it breaks. It comes from the inside to the outer cells and from the outside to the others, so never through the batter. */
 export function seems(p) {
   const { x, y } = place(p), [dx, dy] = KINDS[p.kind].bends ?? [0, 0];
   return p.missed || p.slip ? { x, y } : { x: x > 0 ? x - dx : x + dx, y: y + dy };

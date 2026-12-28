@@ -82,7 +82,7 @@ test('the gauge: at its three marks the ball goes where it was sent, between the
 
 test('a breaking ball comes from another place, at least a cell and a half away and never through the batter, and ends in its own', () => {
   for (const c of CELLS) for (const m of MARKS) { const p = thrownAt(c, m), a = seems(p), b = place(p), way = Math.hypot(a.x - b.x, a.y - b.y); assert.ok(['fast', 'change'].includes(p.kind) ? way === 0 : way >= 1.5, p.kind + way); assert.ok(a.x > -1.5); }
-  const low = thrownAt(LOW, MARKS[1]); assert.deepEqual([low.kind, seems(low).x, seems(low).y > .5], ['curve', 1, true]); const high = thrownAt(CELLS[2], MARKS[1]); assert.deepEqual([high.kind, seems(high)], ['slider', { x: -1, y: 1 }]);
+  const low = thrownAt(LOW, MARKS[1]); assert.deepEqual([low.kind, seems(low).x < .5, seems(low).y > .5], ['curve', true, true]); const high = thrownAt(CELLS[2], MARKS[1]); assert.deepEqual([high.kind, seems(high)], ['slider', { x: -1, y: 1 }]);
   const fork = thrownAt(LOW, MARKS[2]); assert.ok(Math.abs(seems(fork).y) < 1.5 && place(fork).y < -1.5, 'a fork seems a strike'); const wild = thrownAt(LOW, .5); assert.deepEqual(seems(wild), place(wild)); assert.ok(TURNS < .8);
   const s = new Scene('wide'), at = (bend, u) => { s.ball.length = 1; s.fly(0, 1, [0, 2], { bend, trail: false }); return s.ballAt(u).xy; };
   for (const u of [0, .999999]) assert.deepEqual(at([0, 50], u).map(Math.round), at(undefined, u).map(Math.round)); assert.ok(at([0, 50], .6)[1] < at(undefined, .6)[1] - 20);
