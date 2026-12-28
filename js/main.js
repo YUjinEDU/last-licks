@@ -33,7 +33,7 @@ function board() {
 // ------------------------------------------------------------------ the game
 // mode: 'menu' (a card is up), 'break' (a word between two halves), 'aim' (I choose a cell), 'hold' (the button is down), 'pitch' (the ball is on its way), 'gone' (it went by), 'play'
 // soon: the cell of a press that came before its time and still lasts. thumb: whether the player has a touch screen. hint: what to say when the last word has been read.
-// Times in a pitch are s from t0. cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was, and the bat, when it began to move it. swung: the swing { off, x, y } of whoever bats, null if there is none.
+// Times in a pitch are s from t0. cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was when it came down, and the bat or the cell then. swung: the swing { off, x, y } of whoever bats, null if there is none.
 let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, slow = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
 let past = [], want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
 const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
@@ -66,7 +66,7 @@ function next(t) {
   }
   cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand); cross = RELEASE + thrown.travel; mode = 'pitch';
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
-  say(t, before, tell(thumb ? 'drag' : 'point', 2) || thrown.missed && tell('outside', 2) || tell('path', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
+  say(t, before, tell(thumb ? 'drag' : 'point', 2) || thrown.missed && tell(thumb ? 'keep' : 'outside', 2) || tell('path', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
 }
 /** Starts the clock of a pitch. If there is something to say, everybody waits until the last word has been read. */
 function say(t, before, text) { hint = text; t0 = t; if (!text) return; if (!before) word('', text); if (before || !g.top) t0 += .8; }
@@ -222,10 +222,15 @@ const waking = () => { back(); return now() - woke < .3; };
 // My bat: a mouse carries it and a click swings. A thumb would cover it, so the bat moves along with a thumb that is anywhere on the screen, and swings when it is lifted.
 addEventListener('pointerdown', (e) => {
   if (free(e) || e.button) return; e.preventDefault(); if (waking()) return; thumb = !mouse(e); if (mode !== 'hold') finger = e.pointerId;
-  if (thumb && !g.top) { if (mode !== 'pitch') press(e.timeStamp / 1000); grip = null; carry(e); } else press(e.timeStamp / 1000, at(e));
+  grip = null; if (thumb && !g.top) { if (mode !== 'pitch') press(e.timeStamp / 1000); carry(e); } else { press(e.timeStamp / 1000, at(e)); if (thumb && g.top) grip = { x: e.clientX, y: e.clientY, bat: at(e) }; }
 });
+/** A thumb that pressed the wrong cell slides to the right one before it is lifted: more than half a cell counts. */
+function slide(e) {
+  grip ??= { x: e.clientX, y: e.clientY, bat: cell }; const by = moved({ x: 0, y: 0 }, e.clientX - grip.x, e.clientY - grip.y), to = (k) => clamp(grip.bat[k] + Math.round(by[k]), -1, 1), x = to('x'), y = to('y');
+  if (x !== cell.x || y !== cell.y) { thrown = cell = { x, y }; catcher(e.timeStamp / 1000 - t0); }
+}
 function carry(e) { if (!thumb) return cell = batAt(e.clientX, e.clientY); if (e.pointerId !== finger) return; grip ??= { x: e.clientX, y: e.clientY, bat: cell }; cell = moved(grip.bat, e.clientX - grip.x, e.clientY - grip.y); }
-addEventListener('pointermove', (e) => { if (free(e)) return; if (!g.top) { if (mode === 'pitch') carry(e); } else if (mode === 'aim' && !soon) cell = at(e); });
+addEventListener('pointermove', (e) => { if (free(e)) return; if (!g.top) { if (mode === 'pitch') carry(e); } else if (mode === 'aim' && !soon) cell = at(e); else if (mode === 'hold' && thumb && e.pointerId === finger) slide(e); });
 addEventListener('pointerup', (e) => { if (e.pointerId !== finger) return; finger = null; if (thumb && g && !g.top) cut(e.timeStamp / 1000); lift(e.timeStamp / 1000); });
 addEventListener('pointercancel', (e) => { if (e.pointerId === finger) drop(); });
 addEventListener('contextmenu', (e) => { if (mode !== 'menu') e.preventDefault(); });

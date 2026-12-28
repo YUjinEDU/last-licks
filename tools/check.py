@@ -72,6 +72,8 @@ def pitching(new):
         g.aim(); g.press(*cell); g.wait(ms); g.lift(); v = g.peek('s.thrown'); check(name, (v['x'], v['y'], v['kind']) == (*cell, kind), v); g.until("s.mode !== 'pitch'")
     g.aim(); g.press(); g.wait(40); g.lift(); check('a quick tap throws nothing', g.peek('s.mode') == 'aim')
     g.wait(400); g.press(); g.wait(1350); v = g.peek('s.thrown'); g.lift(); check('held too long: it hangs in the middle', v.get('slip') and v['x'] == 0, v)
+    g.until("s.mode !== 'pitch' && s.mode !== 'hold'"); g.aim(); g.press(0, 0); g.wait(120); before = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: .3, y: -.3 })"); near = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: 1, y: -1 })"); g.wait(100); g.lift(); v = g.peek('[s.thrown.x, s.thrown.y]')
+    check('a thumb that slides while it holds changes the cell, one that trembles does not', (before, near, v) == ({'x': 0, 'y': 0}, {'x': 0, 'y': 0}, [1, -1]), (before, near, v))
     g.until("s.mode === 'aim' && s.t < .2"); g.press(1, 1); g.wait(600); v = g.peek('[s.mode, s.cell]'); g.lift(); check('a press a little too early still counts', v == ['hold', {'x': 1, 'y': 1}], v)
     g.until("!['hold', 'pitch'].includes(s.mode)"); g.aim(); g.press(); g.wait(200); g.tell('blur'); before = g.peek('s.t'); g.lift(); g.wait(300); g.tell('focus'); g.wait(20)
     check('looking away throws nothing, and the clock stands', g.peek('s.mode') == 'aim' and g.peek('s.t') - before < .15); g.wait(350)

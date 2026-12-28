@@ -16,7 +16,7 @@ No game tonight? [Rain Delay](https://yujinedu.github.io/rain-delay/) has three 
 
 The strike zone has nine spots. The painted band is the way the bat will go, darker where it hits best. The ring is where the ball goes. Where the ring touches the band, bat meets ball.
 
-**Pitching.** Hold a spot and let go in the green. The whole screen is split into nine, so you need not aim for the zone itself. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
+**Pitching.** Hold a spot and let go in the green. The whole screen is split into nine, so you need not aim for the zone itself, and on a phone you can slide to another spot before you let go. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
 
 | Hold | High | Middle | Low |
 |---|---|---|---|
@@ -31,7 +31,7 @@ The strike zone has nine spots. The painted band is the way the bat will go, dar
 
 - Under the ball it goes up, over the ball it stays on the ground. At the handle there is no power, past the end you miss.
 - The catcher, 2, sits on the side where the ball will go. Watch the ball for high or low.
-- A yellow ring is a ball. Do not swing, and after four of them you walk. Their pitcher tires, too, and then he misses more often.
+- A yellow ring is a ball. Do not swing: on a phone, just keep holding until it has gone by. After four of them you walk. Their pitcher tires, too, and then he misses more often.
 
 **Keyboard**: arrow keys move the spot or the bat, space pitches and swings, `0` goes to the middle.
 
