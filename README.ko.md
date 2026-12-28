@@ -34,7 +34,7 @@
 
 ## 돌려 보기
 
-설치할 것도 빌드할 것도 없습니다. `npm start`를 치고(파이썬이 필요합니다) http://localhost:8000 을 여세요. 검사는 `npm test`(Node 24), 난이도 계산은 `node tools/balance.mjs`. 파일마다 하는 일은 [영어판](README.md#run-it)에 있습니다. 글은 두 언어 모두 `js/words.js` 하나에 모여 있어요.
+설치할 것도 빌드할 것도 없습니다. `npm start`를 치고(파이썬이 필요합니다) http://localhost:8000 을 여세요. 검사는 `npm test`(Node 24), 난이도 계산은 `node tools/balance.mjs`. 진짜 브라우저에서 게임 전체를 돌려 보려면 `uv run tools/check.py`([uv](https://docs.astral.sh/uv/)가 나머지를 받아 옵니다). 한국어 글을 고쳤으면 `uv run tools/font.py`로 글꼴을 다시 자르세요. 다음에 할 일은 [PLAN.md](PLAN.md)에 있습니다. 파일마다 하는 일은 [영어판](README.md#run-it)에 있습니다. 글은 두 언어 모두 `js/words.js` 하나에 모여 있어요.
 
 ## 팀
 

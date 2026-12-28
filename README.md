@@ -34,7 +34,7 @@ The strike zone has four corners. The painted one is where the bat goes, the rin
 
 ## Run it
 
-There is nothing to install and nothing to build. `npm start` (it needs Python) and open http://localhost:8000. Tests: `npm test`, with Node 24. How hard it is, played thousands of times without a page: `node tools/balance.mjs`.
+There is nothing to install and nothing to build. `npm start` (it needs Python) and open http://localhost:8000. Tests: `npm test`, with Node 24. How hard it is, played thousands of times without a page: `node tools/balance.mjs`. The whole game in a real browser: `uv run tools/check.py` ([uv](https://docs.astral.sh/uv/) fetches the rest). After a change of a Korean text, `uv run tools/font.py` cuts the font again. What comes next: [PLAN.md](PLAN.md), in Korean.
 
 | File | What it does |
 |---|---|

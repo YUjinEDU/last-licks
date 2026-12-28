@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as bot from '../js/bot.js';
 import { next, retired, start, tire, total, walkOff } from '../js/match.js';
 import { TEAMS } from '../js/teams.js';
@@ -63,4 +64,9 @@ test('the teams get harder with their strength, and none is hopeless or a gift (
 test('whoever reads the batter does better than whoever throws the same pitch again and again, and neither the middle nor no swing at all is the best for the bat', () => {
   const strong = TEAMS.filter((t) => t.strength === 5), wins = (how) => { let w = 0; for (let i = 0; i < 900; i++) w += play('match', strong[i % strong.length], { ...PEOPLE.good, ...how }).g.end === 'win'; return w / 900; }, reads = wins({});
   for (const how of [{ pitches: 'same fast' }, { pitches: 'all curves' }, { pitches: 'all changeups' }, { pitches: 'all forks' }, { pitches: 'all off' }, { pitches: 'two in turn' }, { bats: 'middle' }, { bats: 'one cell' }, { bats: 'never' }]) assert.ok(wins(how) < reads - .05, JSON.stringify(how));
+});
+
+test('every Korean letter on the page is in the font (if not: uv run tools/font.py)', () => {
+  const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), font = read('fonts/Jua.txt');
+  assert.deepEqual([...new Set(['index.html', 'js/words.js', 'js/teams.js', 'js/main.js'].map(read).join('').match(/[ㄱ-ㅣ가-힣]/g))].filter((c) => !font.includes(c)), []);
 });
