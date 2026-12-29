@@ -26,5 +26,5 @@ export const CONFIG = {
   wsBase: params.get('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : null),
   // Loaded dynamically from Firebase Hosting's reserved /__/firebase/init.json in production (no hardcoded API key in git).
   firebase: injected.firebase ?? null,
-  autoFirebaseInit: PROD_HOST,
+  firebaseInitUrl: injected.firebaseInitUrl || (PROD_HOST ? '/__/firebase/init.json' : null),
 };

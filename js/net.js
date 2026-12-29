@@ -59,9 +59,9 @@ async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
 
 async function initFirebase() {
   let fbCfg = CONFIG.firebase;
-  if (!fbCfg && CONFIG.autoFirebaseInit) {
+  if (!fbCfg && CONFIG.firebaseInitUrl) {
     try {
-      const r = await fetch('/__/firebase/init.json');
+      const r = await fetch(CONFIG.firebaseInitUrl);
       if (r.ok) fbCfg = await r.json();
     } catch {}
   }

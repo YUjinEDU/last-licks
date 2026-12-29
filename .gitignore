@@ -2,4 +2,10 @@ node_modules
 .env
 .firebase
 server/.data
+mobile/www
+mobile/android/app/src/main/assets/public
+mobile/android/.gradle
+mobile/android/app/build
+mobile/android/build
+mobile/android/local.properties
 

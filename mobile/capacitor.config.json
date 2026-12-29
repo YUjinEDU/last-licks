@@ -1,0 +1,12 @@
+{
+  "appId": "com.yujinedu.lastlicks",
+  "appName": "야구 도장깨기",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#dbe7d2"
+  }
+}
