@@ -92,11 +92,15 @@ export function verifyChallenge({ mode, seed, inputs }) {
 
       const hold = Math.min(bot.FULL, input.hold);
       timingSamples.push(hold);
-      const thrown = bot.thrownAt({ x: input.x, y: input.y }, hold, g.left.me);
+      const kind = input.kind && input.kind in bot.ALL_KINDS ? input.kind : null;
+      const thrown = kind
+        ? bot.thrownPower({ x: input.x, y: input.y }, kind, hold, g.left.me, rand)
+        : bot.thrownAt({ x: input.x, y: input.y }, hold, g.left.me);
       const swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
       const strikesBefore = g.half.strikes;
       const r = pitch(g.half, swung, thrown, spots, { homer: thrown.slip ? 0.02 : bot.room(want.who) });
-      g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost);
+      const cost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1);
+      g = tire(walkOff({ ...g, half: r.half }), cost);
       past.push(bot.remember(thrown, want, strikesBefore));
       g = turn(g);
     }

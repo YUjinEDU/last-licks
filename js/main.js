@@ -35,9 +35,9 @@ function showSpeed(thrown) {
 }
 function renderPitchBar() {
   const bar = $('pitch-bar'), camBtn = $('cam-btn');
-  const show = g && mode !== 'menu' && g.top && g.mode !== 'pitch'; // keep pitch challenge classic deterministic
+  const show = g && mode !== 'menu' && g.top;
   bar.hidden = !show;
-  camBtn.hidden = !(g && mode !== 'menu' && g.top);
+  camBtn.hidden = !show;
   camBtn.textContent = pitcherView ? W.camPitcher : W.camCatcher;
   camBtn.classList.toggle('on', pitcherView);
   if (!show) return;
@@ -223,10 +223,10 @@ function release(s, h) {
     mode = 'pvp_wait'; sound.play.whiff(.5);
     return;
   }
-  if (g.mode === 'pitch') challengeInputs.push({ x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h) });
+  if (g.mode === 'pitch') challengeInputs.push({ x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), kind: selectedKind });
   const activePitchSkill = useSkill ? skillArmed : null;
   if (activePitchSkill) { skillUses.pitch--; skillArmed = null; }
-  const useKind = g.mode === 'pitch' ? null : selectedKind;
+  const useKind = selectedKind;
   thrown = (activePitchSkill || useKind)
     ? throwWithSkill(thrown, h, g.left.me, activePitchSkill, useKind, rand)
     : bot.thrownAt(thrown, h, g.left.me);
@@ -520,7 +520,7 @@ function plate(s) {
     bat: hideGuess || (want.hides && bat === want) ? null : bat,
     hides: !isPro && want.hides && bat === want,
     ball: mode === 'aim' ? cell : (isPro ? null : thrown),
-    gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind: g.mode === 'pitch' ? null : selectedKind },
+    gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind },
   };
 }
 function frame() {
