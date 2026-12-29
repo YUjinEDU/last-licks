@@ -26,5 +26,6 @@ export const play = {
   glove: (wait = 0) => { hiss(420, 1.4, 1.1, .001, .06, wait); tone(180, 80, .6, .08, wait); },
   cheer: (big) => { for (const [f, v] of [[750, .5], [1400, .3], [2600, .12]]) hiss(f, .8, v * big, .15, .7 + 1.4 * big); },
   run: (n) => [0, 1, 2].slice(0, n + 1).forEach((i) => tone(523 * 1.26 ** i, 523 * 1.26 ** i, .22, .16, i * .08, 'square')),
+  skill: () => { [440, 554, 659, 880].forEach((f, i) => tone(f, f * 1.04, .22, .18, i * .05, 'triangle')); hiss(2200, 1.5, .45, .02, .25); },
   over: () => [392, 330, 262].forEach((f, i) => tone(f, f, .25, .24, i * .17, 'square')),
 };
