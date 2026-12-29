@@ -1,0 +1,178 @@
+// Client network & auth manager (supports Firebase Auth Web SDK + local dev auth + offline fallback).
+import { CONFIG } from './config.js';
+
+const TOKEN_KEY = 'licks-auth-token';
+const USER_KEY = 'licks-auth-user';
+
+let state = {
+  online: false,
+  authMode: 'offline',
+  token: null,
+  user: null,
+  fbAuth: null,
+  fbGoogleProvider: null,
+};
+
+const listeners = new Set();
+const notify = () => { for (const fn of listeners) fn(getState()); };
+
+export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+export const getToken = () => state.token;
+export const getState = () => ({
+  online: state.online,
+  authMode: state.authMode,
+  signedIn: !!(state.token && state.user && !state.user.isGuest),
+  user: state.user,
+});
+
+function saveSession(token, user) {
+  state.token = token;
+  state.user = user;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY);
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user)); else localStorage.removeItem(USER_KEY);
+  } catch {}
+  notify();
+}
+
+async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
+  if (CONFIG.apiBase === null) throw new Error('offline');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers = {};
+    if (state.token) headers.Authorization = `Bearer ${state.token}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(`${CONFIG.apiBase}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { status: res.status, data });
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function initFirebase() {
+  if (!CONFIG.firebase) return;
+  try {
+    const [{ initializeApp }, { getAuth, GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut }] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'),
+    ]);
+    const app = initializeApp(CONFIG.firebase);
+    const auth = getAuth(app);
+    state.fbAuth = { auth, signInWithPopup, signOut };
+    state.fbGoogleProvider = new GoogleAuthProvider();
+    onIdTokenChanged(auth, async (fbUser) => {
+      if (!fbUser) { saveSession(null, null); return; }
+      const token = await fbUser.getIdToken();
+      state.token = token;
+      try {
+        const { user } = await api('/api/me');
+        saveSession(token, user);
+      } catch {
+        saveSession(token, { uid: fbUser.uid, nickname: fbUser.displayName || 'Player', isGuest: fbUser.isAnonymous });
+      }
+    });
+  } catch {
+    // Firebase SDK unavailable offline; stay graceful.
+  }
+}
+
+/** Probe server availability without blocking game startup. */
+export async function initNet() {
+  try {
+    const savedToken = localStorage.getItem(TOKEN_KEY);
+    const savedUser = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+    if (savedToken && savedUser) { state.token = savedToken; state.user = savedUser; }
+  } catch {}
+
+  if (CONFIG.apiBase === null) {
+    state.online = false;
+    state.authMode = 'offline';
+    notify();
+    return getState();
+  }
+
+  try {
+    const health = await api('/api/health', { timeoutMs: 2500 });
+    state.online = !!health.ok;
+    state.authMode = health.authMode || 'dev';
+    if (state.authMode === 'firebase') await initFirebase();
+    if (state.token) {
+      try {
+        const { user } = await api('/api/me');
+        saveSession(state.token, user);
+      } catch (e) {
+        if (e.status === 401) saveSession(null, null);
+      }
+    }
+  } catch {
+    state.online = false;
+  }
+  notify();
+  return getState();
+}
+
+export async function signIn({ nickname } = {}) {
+  if (!state.online) throw new Error('offline');
+  if (state.authMode === 'firebase' && state.fbAuth) {
+    const cred = await state.fbAuth.signInWithPopup(state.fbAuth.auth, state.fbGoogleProvider);
+    const token = await cred.user.getIdToken();
+    state.token = token;
+    const { user } = await api('/api/me');
+    saveSession(token, user);
+    return user;
+  }
+  // Dev / local server sign-in
+  const { token, user } = await api('/api/auth/dev-login', {
+    method: 'POST',
+    body: { nickname: nickname || undefined, isGuest: false },
+  });
+  saveSession(token, user);
+  return user;
+}
+
+export async function signOut() {
+  if (state.fbAuth) await state.fbAuth.signOut(state.fbAuth.auth).catch(() => {});
+  saveSession(null, null);
+}
+
+export async function updateNickname(nickname) {
+  const { user } = await api('/api/me', { method: 'PATCH', body: { nickname } });
+  saveSession(state.token, user);
+  return user;
+}
+
+export async function deleteAccount() {
+  await api('/api/me', { method: 'DELETE' });
+  await signOut();
+}
+
+export async function syncRecords(records) {
+  if (!state.online || !state.token) return null;
+  const { user } = await api('/api/records/sync', { method: 'POST', body: { records } });
+  saveSession(state.token, user);
+  return user.records;
+}
+
+export async function startChallenge(mode) {
+  if (!state.online || !state.token) return null;
+  return api('/api/challenge/start', { method: 'POST', body: { mode } });
+}
+
+export async function submitChallenge(sessionId, inputs) {
+  if (!state.online || !state.token) return null;
+  const res = await api('/api/challenge/submit', { method: 'POST', body: { sessionId, inputs } });
+  if (res.user) saveSession(state.token, res.user);
+  return res;
+}
+
+export async function getLeaderboard(mode, period = 'week') {
+  return api(`/api/leaderboard?mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(period)}&limit=50`);
+}

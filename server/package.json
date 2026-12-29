@@ -1,0 +1,14 @@
+{
+  "name": "last-licks-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "AUTH_MODE=dev STORAGE_MODE=file node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "ws": "^8.23.4"
+  }
+}
