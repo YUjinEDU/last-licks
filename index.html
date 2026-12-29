@@ -2,11 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>야구 도장깨기 / Last Licks</title>
-<meta name="description" content="One inning of baseball in the browser: pitch to nine spots, put your bat on the ball, and beat 40 teams one by one. 아홉 칸에 골라 던지고 배트를 공에 맞춰 치는 한 이닝짜리 야구.">
-<meta property="og:title" content="Last Licks / 야구 도장깨기">
-<meta property="og:description" content="One inning of baseball against 40 teams. 아홉 칸에 골라 던지고 배트를 공에 맞춰 치는 한 이닝짜리 야구.">
+<meta name="description" content="Real-time 1v1 PvP & solo browser baseball: 8 pitch types, pitcher view, arcade skills, ranked ELO tiers, and instant play. 설치 없이 바로 즐기는 실시간 1:1 야구·경쟁전·8구종 투구.">
+<meta property="og:title" content="Last Licks / 야구 도장깨기 — 실시간 1:1 야구 & 경쟁전">
+<meta property="og:description" content="No install, instant play: 3-inning 1v1 PvP, 8 pitch types with velocity power, 7 arcade skills, and ELO ranked tiers. 설치 없이 바로 즐기는 실시간 1:1 야구 게임.">
+<meta property="og:url" content="https://last-licks-kr-26.web.app/">
 <meta property="og:image" content="https://yujinedu.github.io/last-licks/media/last-licks.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 27V5h9a6 6 0 0 1 0 12H9m8 0 7 10' fill='none' stroke='%23bf241b' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -48,7 +49,8 @@
 </main>
 <section id="card" aria-labelledby="result" hidden>
   <h2 id="result"></h2><p id="line"></p><p id="say"></p><p id="tip"></p><p id="gain"></p>
-  <button id="more" type="button" aria-describedby="result line say tip"></button><button id="back" type="button" data-t="choose"></button>
+  <button id="more" type="button" aria-describedby="result line say tip"></button>
+  <div class="card-sub"><button id="share-btn" type="button" data-t="shareBtn"></button><button id="back" type="button" data-t="choose"></button></div>
   <p id="keys"></p>
 </section>
 <section id="panel" aria-labelledby="panel-title" hidden>

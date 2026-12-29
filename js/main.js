@@ -350,10 +350,12 @@ function finish() {
   mode = 'menu'; opened = now(); $('word').textContent = ''; document.body.classList.remove('live');
   if (g.mode === 'match') {
     const won = g.end === 'win', { team } = g, then = won ? coming(team.league) : team;
+    lastShareText = `⚾ ${W.title}\n${won ? '🏆' : '🔥'} ${called(team)} ${them} : ${me} ${W.me}\nhttps://last-licks-kr-26.web.app`;
     put(won ? W.win : W.lose, `${called(team)} ${them} : ${me} ${W.me}`, `${called(team)}: ${team[lang === 'ko' ? 'factKo' : 'factEn']}`, g.called ? W.called : won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(called(then)) : W.again, () => then ? begin('match', then) : menu());
     net.syncRecords(records).then((synced) => { if (synced) saveRecords(synced); }).catch(() => {});
   } else {
     const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW, endedMode = g.mode;
+    lastShareText = `⚾ ${W.title} · ${bat ? W.bats : W.pitches}\n🔥 ${bat ? W.score(r) : W.pitchTitle(r)}\nhttps://last-licks-kr-26.web.app`;
     put(bat ? W.score(r) : W.pitchTitle(r), '', (bat ? W.batSaid : W.pitchSaid)(r, atLeast(real, r), sum(real)), record ? W.record : bat ? W.batBest(saved.runs) : W.pitchBest(saved.row), W.again, () => startSolo(endedMode));
     const session = challengeSession, inputs = [...challengeInputs];
     challengeSession = null; challengeInputs = [];
@@ -369,6 +371,20 @@ function finish() {
   card.classList.toggle('won', g.end === 'win' || g.end === 'perfect'); $('keys').textContent = [...g.books, g.half.book].map((b) => b.join(' ')).join('  |  '); card.hidden = false; $('more').focus();
   if (g.end === 'win' || g.end === 'perfect') { sound.play.cheer(1); if (!calm) spawnCelebration('win'); } else sound.play.over();
 }
+let lastShareText = '';
+async function shareResult() {
+  if (!lastShareText) return;
+  const btn = $('share-btn');
+  try {
+    if (navigator.share) { await navigator.share({ text: lastShareText }); return; }
+    await navigator.clipboard.writeText(lastShareText);
+    btn.textContent = W.copied;
+    setTimeout(() => { btn.textContent = W.shareBtn; }, 2000);
+  } catch {
+    prompt(W.shareBtn, lastShareText);
+  }
+}
+$('share-btn').onclick = () => seen() && shareResult();
 /** The last press of the game must not press a button of the card that comes up under it. */
 function seen() { return now() - opened > .7; }
 $('back').onclick = () => { if (seen()) { menu(); land(); } };
@@ -489,6 +505,7 @@ pvpClient.onPvpMessage((msg) => {
     }
     $('tip').textContent = eloText;
     $('gain').textContent = W.earned(won ? 30 : 10);
+    lastShareText = `⚾ ${W.title} · ${st.mode === 'ranked' ? W.rankedTab : '1:1 PvP'}\n${won ? '🏆' : '🔥'} ${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}${eloText ? ' · ' + eloText : ''}\nhttps://last-licks-kr-26.web.app`;
     $('keys').textContent = '';
     $('more').textContent = W.pvpBtn;
     $('more').onclick = () => { if (seen()) { menu(); panel.showPvp(); } };
@@ -608,8 +625,14 @@ $('pvp-btn').onclick = () => panel.showPvp();
 $('rank-btn').onclick = () => panel.showLeaderboard();
 $('auth-btn').onclick = () => panel.showAccount();
 net.subscribe(() => { if (mode === 'menu') refreshBar(); });
+const inviteRoom = new URLSearchParams(location.search).get('room');
 net.initNet().then((st) => {
-  if (st.online && st.signedIn) net.syncRecords(records).then((synced) => { if (synced) { saveRecords(synced); if (mode === 'menu') menu(); } }).catch(() => {});
+  if (st.online && st.signedIn) {
+    net.syncRecords(records).then((synced) => { if (synced) { saveRecords(synced); if (mode === 'menu') menu(); } }).catch(() => {});
+    if (inviteRoom) panel.joinRoomByCode(inviteRoom);
+  } else if (inviteRoom && st.online) {
+    panel.showPvp();
+  }
 });
 
 size(); menu(); frame();

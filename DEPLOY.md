@@ -42,7 +42,25 @@ gcloud run deploy last-licks-server \
 </script>
 ```
 
-그다음 Firebase Hosting으로 배포합니다:
+그다음 Firebase Hosting 및 Firestore 보안 규칙을 배포합니다:
 ```bash
-firebase deploy --only hosting
+firebase deploy --only firestore:rules,hosting --project last-licks-kr-26
 ```
+
+## 4. Google Play Store Android 앱 출시 가이드 (Capacitor)
+현재 웹 게임은 `viewport-fit=cover`, `env(safe-area-inset-*)`, 상대 경로 에셋, 개인정보 처리방침([privacy.html](privacy.html))까지 Android WebView 패키징에 맞춰 준비되어 있습니다.
+
+```bash
+# 1) Capacitor 초기화 (웹 에셋을 그대로 앱에 번들)
+npm install @capacitor/core @capacitor/cli @capacitor/android
+npx cap init "야구 도장깨기" "com.yujinedu.lastlicks" --web-dir .
+npx cap add android
+
+# 2) Android Studio에서 열기 → AAB(Android App Bundle) 서명 빌드
+npx cap open android
+```
+
+- **Google 로그인 (Android 앱)**: Capacitor WebView에서는 팝업 대신 네이티브 Google Sign-In 플러그인(`@codetrix-studio/capacitor-google-auth` 또는 `@capacitor-firebase/authentication`)으로 Firebase ID 토큰을 받아 `js/net.js`에 전달하고, Firebase 콘솔에 앱의 SHA-1 지문을 등록하면 됩니다.
+- **Play Console 개인정보 처리방침 URL**: `https://last-licks-kr-26.web.app/privacy.html`
+- **API/WS 주소**: Android 앱 빌드 시 `window.LAST_LICKS_CONFIG`에 `apiBase: 'https://last-licks-kr-26.web.app'`와 `wsBase: 'wss://last-licks-server-990178196397.asia-northeast3.run.app'`를 고정 주입하세요.
+

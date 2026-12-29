@@ -258,6 +258,19 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         const msg = document.createElement('p');
         msg.className = 'panel-msg';
         msg.textContent = pvpWaiting.kind === 'room' ? W.roomWaiting(pvpWaiting.code) : W.queueWaiting;
+        box.append(msg);
+        if (pvpWaiting.kind === 'room') {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'pvp-cta';
+          copyBtn.style.background = 'var(--ink)';
+          copyBtn.textContent = W.copyInvite;
+          copyBtn.onclick = async () => {
+            const url = `${location.origin}${location.pathname}?room=${pvpWaiting.code}`;
+            try { await navigator.clipboard.writeText(url); copyBtn.textContent = W.inviteCopied; } catch { prompt(W.copyInvite, url); }
+          };
+          box.append(copyBtn);
+        }
         const cancel = document.createElement('button');
         cancel.type = 'button';
         cancel.className = 'pvp-cta';
@@ -267,7 +280,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
           pvpWaiting = null;
           showPvp();
         };
-        box.append(msg, cancel);
+        box.append(cancel);
         root.append(box);
         return;
       }
@@ -581,5 +594,22 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
     });
   }
 
-  return { showStats, showSkills, showPvp, showLeaderboard, showAccount, close, isOpen: () => !panel.hidden };
+  async function joinRoomByCode(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (clean.length < 4) return;
+    if (!net.getState().online) return;
+    if (!net.getState().signedIn) {
+      showPvp();
+      return;
+    }
+    try {
+      await net.syncRecords(getRecords()).catch(() => {});
+      await pvpClient.connectPvp();
+      pvpClient.sendPvp({ type: 'room_join', code: clean });
+    } catch {
+      showPvp();
+    }
+  }
+
+  return { showStats, showSkills, showPvp, showLeaderboard, showAccount, joinRoomByCode, close, isOpen: () => !panel.hidden };
 }
