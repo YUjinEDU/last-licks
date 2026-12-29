@@ -118,12 +118,17 @@ test('Phase 3 & 4 WebSocket PvP: friendly room, ranked matchmaking, pitch/swing 
     assert.ok(rEnd.elo.winnerMmr > 1000);
     assert.ok(rEnd.elo.loserMmr < 1000);
 
-    // Verify Season Ranked Leaderboard API
+    // Verify Season Ranked Leaderboard API & Match History API
     const lbRes = await fetch(`${baseHttp}/api/leaderboard?mode=ranked&period=season`);
     const lb = await lbRes.json();
     assert.equal(lb.entries.length, 2);
     assert.equal(lb.entries[0].uid, 'pvp_alice');
     assert.equal(lb.entries[0].wins, 1);
+
+    const histRes = await fetch(`${baseHttp}/api/history`, { headers: { Authorization: `Bearer ${u1.token}` } });
+    const hist = await histRes.json();
+    assert.equal(hist.items.length, 2);
+    assert.equal(hist.items[0].mode, 'ranked');
 
     await c1.close();
     await c2.close();

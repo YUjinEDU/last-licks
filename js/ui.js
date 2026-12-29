@@ -3,7 +3,7 @@ import { W } from './lang.js';
 import * as net from './net.js';
 import * as pvpClient from './pvpClient.js';
 import { START_MMR, tierFor } from './rank.js';
-import { battingAvg } from './records.js';
+import { DAILY_MISSIONS, TITLES, battingAvg, claimDailyMission, unlockedTitles } from './records.js';
 import { COSMETICS, SKILLS } from './skills.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,6 +71,58 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         grid.append(cell);
       }
       root.append(grid);
+
+      // Daily Missions
+      const mh = document.createElement('p');
+      mh.className = 'section-h';
+      mh.textContent = W.missionsTitle;
+      root.append(mh);
+      for (const m of DAILY_MISSIONS) {
+        const cur = Math.min(m.goal, rec.daily?.[m.field] ?? 0);
+        const done = cur >= m.goal;
+        const claimed = rec.daily?.claimed?.includes(m.id);
+        const row = document.createElement('div');
+        row.className = 'mission-row';
+        const txt = document.createElement('span');
+        txt.textContent = `${W.missionText[m.id]} (${cur}/${m.goal}) · +${m.reward}P`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = claimed ? W.claimed : W.claimBtn;
+        btn.disabled = !done || claimed;
+        btn.onclick = () => {
+          const res = claimDailyMission(getRecords(), m.id);
+          if (res.ok) {
+            setRecords(res.next);
+            net.syncRecords(res.next).catch(() => {});
+            showStats();
+          }
+        };
+        row.append(txt, btn);
+        root.append(row);
+      }
+
+      // Titles (칭호)
+      const th = document.createElement('p');
+      th.className = 'section-h';
+      th.textContent = W.titlesTitle;
+      const trow = document.createElement('div');
+      trow.className = 'title-row';
+      const unlocked = new Set(unlockedTitles(rec));
+      for (const t of TITLES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'title-chip' + (rec.title === t.id ? ' on' : '');
+        btn.textContent = W.titleName[t.id];
+        btn.disabled = !unlocked.has(t.id);
+        btn.onclick = () => {
+          const next = { ...getRecords(), title: t.id, updatedAt: Date.now() };
+          setRecords(next);
+          net.syncRecords(next).catch(() => {});
+          showStats();
+        };
+        trow.append(btn);
+      }
+      root.append(th, trow);
     });
   }
 
@@ -285,6 +337,49 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       joinRow.append(codeInput, joinBtn);
 
       box.append(rankedBtn, fh, createBtn, joinRow, errEl);
+
+      // Recent PvP Match History
+      const hh = document.createElement('p');
+      hh.className = 'section-h';
+      hh.textContent = W.historyTitle;
+      const hBox = document.createElement('div');
+      box.append(hh, hBox);
+      if (st.signedIn) {
+        net.getMatchHistory(10).then(({ items }) => {
+          hBox.replaceChildren();
+          if (!items?.length) {
+            const p = document.createElement('p');
+            p.className = 'panel-msg';
+            p.textContent = W.historyEmpty;
+            hBox.append(p);
+            return;
+          }
+          const ul = document.createElement('ul');
+          ul.className = 'hist-list';
+          const myUid = st.user?.uid;
+          for (const it of items) {
+            const li = document.createElement('li');
+            const won = it.winnerUid === myUid;
+            const meP = it.players.find((p) => p.uid === myUid) ?? it.players[0];
+            const opP = it.players.find((p) => p.uid !== myUid) ?? it.players[1];
+            const left = document.createElement('span');
+            left.textContent = `${it.mode === 'ranked' ? '🏆 ' : ''}vs ${opP?.nickname || '?'}`;
+            const right = document.createElement('span');
+            right.className = won ? 'hist-win' : 'hist-loss';
+            const delta = it.elo ? ` (${won ? '+' + it.elo.gain : '-' + it.elo.loss})` : '';
+            right.textContent = `${meP?.score ?? 0}:${opP?.score ?? 0} ${won ? 'W' : 'L'}${delta}`;
+            li.append(left, right);
+            ul.append(li);
+          }
+          hBox.append(ul);
+        }).catch(() => {});
+      } else {
+        const p = document.createElement('p');
+        p.className = 'panel-msg';
+        p.textContent = W.historyEmpty;
+        hBox.append(p);
+      }
+
       root.append(box);
     });
   }

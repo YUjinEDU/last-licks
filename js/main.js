@@ -14,17 +14,48 @@ import { COSMETICS, SKILLS, batHomerScale, batSizeScale, pitchCostScale, pitchGr
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, size } from './view.js';
+import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .06, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s after the plate until which one can swing, and until it is settled that nobody did
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), called = (team) => team[lang], now = () => performance.now() / 1000;
 let rand = Math.random, challengeSession = null, challengeInputs = [];
 let skillUses = { bat: 0, pitch: 0 }, skillArmed = null;
-let cheer = 0, bannerText = '', bannerUntil = 0;
+let cheer = 0, bannerText = '', bannerUntil = 0, speedUntil = 0;
+let selectedKind = null, pitcherView = false;
 let pvp = null; // null | { state, wait: 'pitch' | 'swing' | null }
 
 const setBanner = (text, sec = 2.6, boost = 0.8) => { bannerText = text; bannerUntil = now() + sec; cheer = Math.max(cheer, boost); };
+function showSpeed(thrown) {
+  if (!thrown?.kmh) return;
+  const el = $('speed-badge');
+  el.textContent = `${thrown.kmh} km/h · ${W.kinds[thrown.kind] || thrown.kind}`;
+  el.hidden = false;
+  speedUntil = now() + 2.2;
+}
+function renderPitchBar() {
+  const bar = $('pitch-bar'), camBtn = $('cam-btn');
+  const show = g && mode !== 'menu' && g.top && g.mode !== 'pitch'; // keep pitch challenge classic deterministic
+  bar.hidden = !show;
+  camBtn.hidden = !(g && mode !== 'menu' && g.top);
+  camBtn.textContent = pitcherView ? W.camPitcher : W.camCatcher;
+  camBtn.classList.toggle('on', pitcherView);
+  if (!show) return;
+  const choices = [null, ...bot.PITCH_LIST];
+  bar.replaceChildren(...choices.map((k) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = k ? W.kinds[k] : W.pitchAuto;
+    b.ariaPressed = String(selectedKind === k);
+    b.onclick = () => { selectedKind = k; renderPitchBar(); };
+    return b;
+  }));
+}
+$('cam-btn').onclick = () => {
+  pitcherView = !pitcherView;
+  setPitcherCam(pitcherView && !!g?.top);
+  renderPitchBar();
+};
 
 const saved = { runs: 0, row: 0, beaten: [], quiet: 0 };                   // the best number of runs, of batters in a row, the teams beaten so far, and 1 if the sound is off
 for (const k in saved) try { const v = JSON.parse(localStorage.getItem('licks-' + k)); if (k === 'beaten' ? Array.isArray(v) : v > 0) saved[k] = v; } catch {}
@@ -104,7 +135,8 @@ $('skill-btn').onclick = () => {
     thrown = viewPitchWithSkill(thrown, 'hawk');
   }
   showCutIn(id);
-  updateSkillBtn();
+  setPitcherCam(pitcherView && mePitching);
+  updateSkillBtn(); renderPitchBar();
 };
 
 function begin(kind, team, session = null) {
@@ -128,8 +160,9 @@ async function startSolo(kind) {
 function pause(title, small) {
   [inks.field, inks.bat] = g.top ? colours : [...colours].reverse(); if (g.mode === 'bat') [inks.field, inks.bat] = [INK, RED];
   inks.batStick = !g.top ? (COSMETICS[records.batTheme]?.color ?? null) : null;
+  setPitcherCam(pitcherView && g.top);
   mode = 'break'; soon = null; t0 = now(); ends = 1.7; cell = g.top ? { x: 1, y: -1 } : { x: 0, y: 0 }; for (const k in SPOTS) SPOTS[k] = [...HOME[k]];
-  scene = new Scene('live'); live = false; setUp(scene, [1, 2, 3].filter((b) => g.half.bases[b - 1])); breathe(); word(title, small); board(); updateSkillBtn();
+  scene = new Scene('live'); live = false; setUp(scene, [1, 2, 3].filter((b) => g.half.bases[b - 1])); breathe(); word(title, small); board(); updateSkillBtn(); renderPitchBar();
 }
 const breathe = () => { for (const p of Object.values(scene.players)) p.breath = true; };
 
@@ -174,7 +207,7 @@ function release(s, h) {
   if (pvp) {
     const sentSkill = !!useSkill;
     skillArmed = null; updateSkillBtn();
-    pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill });
+    pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill, kind: selectedKind });
     pvp.wait = 'swing'; $('pvp-status').textContent = W.pvpWaitSwing; $('pvp-status').hidden = false;
     mode = 'pvp_wait'; sound.play.whiff(.5);
     return;
@@ -182,15 +215,19 @@ function release(s, h) {
   if (g.mode === 'pitch') challengeInputs.push({ x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h) });
   const activePitchSkill = useSkill ? skillArmed : null;
   if (activePitchSkill) { skillUses.pitch--; skillArmed = null; }
-  thrown = activePitchSkill ? throwWithSkill(thrown, h, g.left.me, activePitchSkill) : bot.thrownAt(thrown, h, g.left.me);
+  const useKind = g.mode === 'pitch' ? null : selectedKind;
+  thrown = (activePitchSkill || useKind)
+    ? throwWithSkill(thrown, h, g.left.me, activePitchSkill, useKind, rand)
+    : bot.thrownAt(thrown, h, g.left.me);
   if (activePitchSkill) thrown._skill = activePitchSkill;
   if (pitchHealAmount(activePitchSkill) > 0) g = { ...g, left: { ...g.left, me: Math.min(1, g.left.me + pitchHealAmount(activePitchSkill)) } };
+  showSpeed(thrown);
   cross = leaves + thrown.travel; $('word').textContent = '';
   p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
   swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
-  if (activePitchSkill === 'magic' && swung && !thrown.slip) {
-    // Magic pitch sharply fools AI batter timing & location
-    swung = { off: swung.off + (swung.off >= 0 ? 0.045 : -0.045), x: swung.x + (rand() < 0.5 ? 0.55 : -0.55), y: swung.y + 0.55 };
+  if ((activePitchSkill === 'magic' || activePitchSkill === 'fireball') && swung && !thrown.slip) {
+    // Magic & Fireball sharply fool AI batter timing & location
+    swung = { off: swung.off + (swung.off >= 0 ? 0.048 : -0.048), x: swung.x + (rand() < 0.5 ? 0.55 : -0.55), y: swung.y + 0.55 };
   }
   if (swung) bring(cross + swung.off); mode = 'pitch'; sound.play.whiff(.5); updateSkillBtn();
 }
@@ -227,8 +264,9 @@ function settle(s, t) {
   if (g.mode === 'bat') challengeInputs.push(swung ? { off: swung.off, x: swung.x, y: swung.y } : null);
   const activeBatSkill = !g.top && skillArmed && skillUses.bat > 0 ? skillArmed : null;
   if (activeBatSkill) { skillUses.bat--; skillArmed = null; }
-  const field = g.top, before = g.half.runs, { strikes } = g.half, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team), homer: HOMER * batHomerScale(activeBatSkill), batScale: batSizeScale(activeBatSkill) });
-  g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost * pitchCostScale(thrown._skill)); if (field) past.push(bot.remember(thrown, want, strikes));
+  const field = g.top, before = g.half.runs, { strikes } = g.half, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team), homer: HOMER * batHomerScale(activeBatSkill, g.half), batScale: batSizeScale(activeBatSkill) });
+  const pitchCost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1) * pitchCostScale(thrown._skill);
+  g = tire(walkOff({ ...g, half: r.half }), pitchCost); if (field) past.push(bot.remember(thrown, want, strikes));
   updateSkillBtn();
   const why = !field && !swung && !thrown.ball && tell(thumb ? 'letGo' : 'look') || field && r.ball.type === 'ball' && !thrown.missed && tell('drops', 2) || (thrown.slip ? W.slipped : W.why(thrown, swung, field, r.short in W.hits));
   if (!field && swung) bring(s + .08);
@@ -243,7 +281,13 @@ function settle(s, t) {
   // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
   const kind = r.ball.type, big = kind === 'homer', at = t0 + s; look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
   // held: the ball waits while the whole swing of .14 s comes round.
-  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held; if (big) { shake = t0; setBanner(W.hits.HR, 3.2, 1.0); }
+  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
+  if (big) {
+    shake = t0;
+    const meters = Math.round(124 + Math.random() * 24);
+    setBanner(W.hrDist(meters), 3.4, 1.0);
+    if (!calm) spawnCelebration('homer');
+  }
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
   if (r.walk) sound.play.glove(); else sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
   const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
@@ -262,10 +306,11 @@ const coming = (l) => list(l).find((t) => !saved.beaten.includes(t.id));
 function refreshBar() {
   $('pts').textContent = W.points(records.points);
   const st = net.getState();
-  $('auth-btn').textContent = st.signedIn && st.user?.nickname ? st.user.nickname : W.loginBtn;
+  const titleTag = records.title && records.title !== 'rookie' && W.titleName[records.title] ? `[${W.titleName[records.title]}] ` : '';
+  $('auth-btn').textContent = st.signedIn && st.user?.nickname ? `${titleTag}${st.user.nickname}` : W.loginBtn;
 }
 function menu() {
-  mode = 'menu'; g = null; $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; document.body.classList.remove('live');
+  mode = 'menu'; g = null; setPitcherCam(false); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; document.body.classList.remove('live');
   refreshBar();
   [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
   for (const b of $('tabs').children) { b.ariaPressed = b.value === league; b.firstChild.textContent = W.league[b.value]; b.lastChild.textContent = W.beaten(beaten(b.value), list(b.value).length); }
@@ -310,7 +355,8 @@ function finish() {
       $('gain').textContent = `${earned ? W.earned(earned) + ' · ' : ''}${W.rankNeedLogin}`;
     }
   }
-  card.classList.toggle('won', g.end === 'win' || g.end === 'perfect'); $('keys').textContent = [...g.books, g.half.book].map((b) => b.join(' ')).join('  |  '); card.hidden = false; $('more').focus(); g.end === 'win' || g.end === 'perfect' ? sound.play.cheer(1) : sound.play.over();
+  card.classList.toggle('won', g.end === 'win' || g.end === 'perfect'); $('keys').textContent = [...g.books, g.half.book].map((b) => b.join(' ')).join('  |  '); card.hidden = false; $('more').focus();
+  if (g.end === 'win' || g.end === 'perfect') { sound.play.cheer(1); if (!calm) spawnCelebration('win'); } else sound.play.over();
 }
 /** The last press of the game must not press a button of the card that comes up under it. */
 function seen() { return now() - opened > .7; }
@@ -362,7 +408,8 @@ function enterPvpTurn(st) {
     pvp.wait = 'pitch'; mode = 'pvp_wait';
     $('pvp-status').textContent = `${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpWaitPitch}`; $('pvp-status').hidden = false;
   }
-  updateSkillBtn();
+  setPitcherCam(pitcherView && mePitching);
+  updateSkillBtn(); renderPitchBar();
 }
 
 pvpClient.onPvpMessage((msg) => {
@@ -378,6 +425,7 @@ pvpClient.onPvpMessage((msg) => {
   } else if (msg.type === 'pitch_thrown' && pvp) {
     pvp.state = msg.state;
     syncPvpGame(msg.state);
+    showSpeed(msg.thrown);
     if (msg.pitcherSkill) showCutIn(msg.pitcherSkill);
     const meBatting = msg.state.batterIndex === msg.state.meIndex;
     if (meBatting) {
@@ -399,7 +447,7 @@ pvpClient.onPvpMessage((msg) => {
       const big = ev.ball?.type === 'homer';
       look(1); scene = direct(ev.play, 'live', over(ev.thrown)); look(eased());
       mode = 'play'; live = true; t0 = now();
-      if (big) { shake = t0; setBanner(W.hits.HR, 3.0, 1.0); }
+      if (big) { shake = t0; setBanner(W.hrDist(Math.round(124 + Math.random() * 24)), 3.2, 1.0); if (!calm) spawnCelebration('homer'); }
       ends = Math.min(ev.walk ? 1.8 : 2.3, (scene.end - CONTACT) / HASTE);
       const hit = ev.walk ? W.walk : W.hits[ev.short];
       word(hit || (ev.play.outs.length > 1 ? W.dp : W.out), '', !!hit);
@@ -450,12 +498,13 @@ function plate(s) {
   const effectiveTurns = thrown?.turns ?? bot.TURNS;
   if (!g.top) return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball: way < thrown.shows ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
-  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed } };
+  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind: g.mode === 'pitch' ? null : selectedKind } };
 }
 function frame() {
   requestAnimationFrame(frame);
   const t = mode === 'menu' ? now() : away ?? now(), dt = Math.min(.05, t - last); last = t; let s = clock(t);
   if (cheer > 0) cheer = Math.max(0, cheer - dt * 0.45);
+  if (speedUntil && t >= speedUntil) { speedUntil = 0; $('speed-badge').hidden = true; }
   if (later && t >= later.at) { const l = later; later = null; l.run(); }
   if (old && s > (hint ? 0 : .5)) { old = false; word('', hint); }
   if (mode === 'aim' && soon) { cell = soon; if (s >= .35) hold(s); }
@@ -470,7 +519,7 @@ function frame() {
   const at = !live ? s : CONTACT + (s < 0 ? s * (g?.top ? 0 : .14 / held) : s * HASTE);
   const scoreNow = g ? total(g) : { them: 0, me: 0 };
   const stadiumInfo = {
-    time: t, cheer, calm,
+    time: t, dt, cheer, calm,
     pvp: !!pvp,
     mode: g?.mode ?? 'menu',
     inning: g?.inning ?? 1,
@@ -494,7 +543,7 @@ document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
-const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
+const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
 // My bat: a mouse carries it and a click swings. A thumb would cover it, so the bat moves along with a thumb that is anywhere on the screen, and swings when it is lifted.

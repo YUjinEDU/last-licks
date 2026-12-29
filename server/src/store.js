@@ -43,6 +43,7 @@ function createLocalStore(filePath) {
     users: {},
     sessions: {},
     leaderboards: {}, // key: `${mode}:${period}` -> { [uid]: entry }
+    history: [], // recent PvP match records
   };
 
   if (filePath && fs.existsSync(filePath)) {
@@ -50,6 +51,7 @@ function createLocalStore(filePath) {
       const loaded = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       if (loaded.users) state.users = loaded.users;
       if (loaded.leaderboards) state.leaderboards = loaded.leaderboards;
+      if (Array.isArray(loaded.history)) state.history = loaded.history;
     } catch {
       // Ignore corrupt local dev cache and start fresh
     }
@@ -58,7 +60,7 @@ function createLocalStore(filePath) {
   const persist = () => {
     if (!filePath) return;
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify({ users: state.users, leaderboards: state.leaderboards }, null, 2));
+    fs.writeFileSync(filePath, JSON.stringify({ users: state.users, leaderboards: state.leaderboards, history: state.history.slice(-200) }, null, 2));
   };
 
   return {
@@ -155,12 +157,26 @@ function createLocalStore(filePath) {
       persist();
       return structuredClone(entry);
     },
+    async recordMatchHistory(item) {
+      state.history.push(structuredClone(item));
+      if (state.history.length > 300) state.history.splice(0, state.history.length - 300);
+      persist();
+      return item;
+    },
+    async getMatchHistory(uid, limit = 10) {
+      return state.history
+        .filter((h) => h.uids?.includes(uid))
+        .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+        .slice(0, limit)
+        .map((h) => structuredClone(h));
+    },
   };
 }
 
 function createFirestoreStore(db) {
   const usersCol = db.collection('users');
   const sessionsCol = db.collection('challenge_sessions');
+  const historyCol = db.collection('match_history');
   const boardCol = (mode, period) => db.collection('leaderboards').doc(`${mode}_${period}`).collection('entries');
 
   return {
@@ -245,6 +261,17 @@ function createFirestoreStore(db) {
     async recordRankedStanding({ season, entry }) {
       await boardCol('ranked', season).doc(entry.uid).set(entry);
       return entry;
+    },
+    async recordMatchHistory(item) {
+      await historyCol.doc(item.matchId).set(item);
+      return item;
+    },
+    async getMatchHistory(uid, limit = 10) {
+      const snap = await historyCol.where('uids', 'array-contains', uid).limit(limit * 3).get();
+      return snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+        .slice(0, limit);
     },
   };
 }

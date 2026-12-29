@@ -60,12 +60,13 @@ export function liveScores(m) {
 }
 
 /** Pitcher submits { x, y, hold, useSkill } during phase === 'pitch_select'. */
-export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useSkill = false } = {}) {
+export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useSkill = false, kind = null } = {}) {
   if (m.phase !== 'pitch_select') return { ok: false, reason: 'wrong_phase' };
   const pIdx = pitcherIndex(m);
   if (m.players[pIdx].uid !== uid) return { ok: false, reason: 'not_pitcher' };
   if (![-1, 0, 1].includes(x) || ![-1, 0, 1].includes(y)) return { ok: false, reason: 'invalid_cell' };
   const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number(hold) || bot.MARKS[0]));
+  const selectedKind = kind && kind in bot.ALL_KINDS ? kind : null;
 
   let activeSkill = null;
   if (useSkill && m.skillsLeft[pIdx].pitch > 0) {
@@ -73,7 +74,7 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
     m.skillsLeft[pIdx].pitch--;
   }
 
-  const thrown = throwWithSkill({ x, y }, clampedHold, m.left[pIdx], activeSkill);
+  const thrown = throwWithSkill({ x, y }, clampedHold, m.left[pIdx], activeSkill, selectedKind);
   // Standard fair PvP pitch speed & slow-mo
   const pvpThrown = {
     ...thrown,
@@ -117,7 +118,7 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
   const effectiveThrown = viewPitchWithSkill(thrown, batterSkill);
   const spots = stand(SPOTS, m.half.batter, m.salt + m.inning * 40 + (m.top ? 0 : 17));
   const res = pitch(m.half, cleanSwing, effectiveThrown, spots, {
-    homer: effectiveThrown.slip ? 0.02 : HOMER * batHomerScale(batterSkill),
+    homer: effectiveThrown.slip ? 0.02 : HOMER * batHomerScale(batterSkill, m.half),
     glove: 1.0,
     batScale: batSizeScale(batterSkill),
   });
@@ -134,8 +135,9 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
   }
   m.half = nextHalf;
 
-  // Pitcher stamina cost (0 + heal if 'steel' skill active)
-  const cost = bot.KINDS[thrown.kind].cost * pitchCostScale(pitcherSkill);
+  // Pitcher stamina cost (0 + heal if 'steel'/'reliever' skill active, scales with power effort)
+  const baseCost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1);
+  const cost = baseCost * pitchCostScale(pitcherSkill);
   m.left[pIdx] = Math.min(1, Math.max(0, m.left[pIdx] - cost / PVP_PITCH_STAMINA + pitchHealAmount(pitcherSkill)));
 
   m.pendingPitch = null;

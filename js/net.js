@@ -176,3 +176,8 @@ export async function submitChallenge(sessionId, inputs) {
 export async function getLeaderboard(mode, period = 'week') {
   return api(`/api/leaderboard?mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(period)}&limit=50`);
 }
+
+export async function getMatchHistory(limit = 10) {
+  if (!state.online || !state.token) return { items: [] };
+  return api(`/api/history?limit=${limit}`);
+}

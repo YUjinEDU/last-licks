@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as bot from '../js/bot.js';
 import { createPvpMatch, liveScores, submitPvpPitch, submitPvpSwing } from '../js/pvp.js';
+import { claimDailyMission, emptyRecords, unlockedTitles } from '../js/records.js';
 import { START_MMR, seasonKey, tierFor, updateElo } from '../js/rank.js';
 import { HOMER, meet } from '../js/rules.js';
-import { batSizeScale, pitchCostScale, pitchGreenScale, throwWithSkill, viewPitchWithSkill } from '../js/skills.js';
+import { batHomerScale, batSizeScale, pitchCostScale, pitchGreenScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from '../js/skills.js';
 
 test('Phase 2 skills: steel widens green & saves stamina, magic bends late, hawk reveals early, longbat widens bat', () => {
   assert.ok(pitchGreenScale('steel') > 1);
@@ -74,4 +75,27 @@ test('Phase 4 rank & ELO: tiers, seasonKey, and rating updates', () => {
   assert.equal(upd.gain, 20);
   assert.equal(upd.winner, 1020);
   assert.equal(upd.loser, 980);
+});
+
+test('New pitch types, power velocity, reliever/fireball/clutch skills, daily missions & titles', () => {
+  // Power velocity: longer hold -> faster km/h & higher stamina costScale
+  const soft = bot.thrownPower({ x: 0, y: 0 }, 'twoSeam', 0.3, 1, () => 0.99);
+  const hard = bot.thrownPower({ x: 0, y: 0 }, 'twoSeam', 1.0, 1, () => 0.99);
+  assert.ok(hard.kmh > soft.kmh);
+  assert.ok(hard.costScale > soft.costScale);
+  assert.equal(bot.ALL_KINDS.knuckle.kmh[0], 96);
+
+  // Fireball, Reliever, Clutch
+  const fb = throwWithSkill({ x: 0, y: 0 }, 0.5, 0.5, 'fireball');
+  assert.equal(fb.kmh, 165);
+  assert.equal(pitchHealAmount('reliever'), 1.0);
+  assert.ok(batHomerScale('clutch', { outs: 2, bases: [false, false, false] }) > 1.5);
+
+  // Daily mission claim & titles
+  const rec = { ...emptyRecords(), homers: 6, strikeouts: 18, daily: { ...emptyRecords().daily, games: 2 } };
+  const claimed = claimDailyMission(rec, 'play2');
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.next.points, 40);
+  const titles = unlockedTitles(rec);
+  assert.ok(titles.includes('slugger') && titles.includes('drk'));
 });

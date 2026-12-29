@@ -2,7 +2,27 @@
 import { START_MMR, seasonKey } from './rank.js';
 import { COSMETICS, DEFAULT_LOADOUT, DEFAULT_UNLOCKED_COSMETICS, DEFAULT_UNLOCKED_SKILLS, SKILLS } from './skills.js';
 
-export const RECORDS_VERSION = 2;
+export const RECORDS_VERSION = 3;
+
+export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const DAILY_MISSIONS = [
+  { id: 'play2', goal: 2, reward: 40, field: 'games' },
+  { id: 'hit5', goal: 5, reward: 50, field: 'hits' },
+  { id: 'k3', goal: 3, reward: 50, field: 'strikeouts' },
+];
+
+export const TITLES = [
+  { id: 'rookie', check: () => true },
+  { id: 'slugger', check: (r) => r.homers >= 5 },
+  { id: 'drk', check: (r) => r.strikeouts >= 15 },
+  { id: 'breaker', check: (r) => (r.beaten?.length ?? 0) >= 10 },
+  { id: 'ranker', check: (r) => (r.ranked?.mmr ?? 0) >= 1100 },
+];
+
+export const unlockedTitles = (rec) => TITLES.filter((t) => t.check(rec)).map((t) => t.id);
+
+export const emptyDaily = (date = todayKey()) => ({ date, games: 0, hits: 0, homers: 0, strikeouts: 0, claimed: [] });
 
 export const emptyRecords = () => ({
   version: RECORDS_VERSION,
@@ -24,6 +44,8 @@ export const emptyRecords = () => ({
   loadout: { ...DEFAULT_LOADOUT },
   unlockedCosmetics: [...DEFAULT_UNLOCKED_COSMETICS],
   batTheme: 'default',
+  title: 'rookie',
+  daily: emptyDaily(),
   ranked: { mmr: START_MMR, wins: 0, losses: 0, season: seasonKey() },
   updatedAt: 0,
 });
@@ -117,6 +139,16 @@ export function applyGame(prev, g, { pitchCount = 0, now = Date.now() } = {}) {
     }
   }
 
+  const today = todayKey(new Date(now));
+  const prevDaily = base.daily?.date === today ? base.daily : emptyDaily(today);
+  const daily = {
+    ...prevDaily,
+    games: prevDaily.games + (g.end ? 1 : 0),
+    hits: prevDaily.hits + summary.hits,
+    homers: prevDaily.homers + summary.homers,
+    strikeouts: prevDaily.strikeouts + summary.strikeouts,
+  };
+
   const next = {
     ...base,
     version: RECORDS_VERSION,
@@ -134,10 +166,31 @@ export function applyGame(prev, g, { pitchCount = 0, now = Date.now() } = {}) {
     pitchBestCount,
     points: base.points + summary.earned,
     beaten,
+    daily,
     updatedAt: now,
   };
 
   return { next, summary };
+}
+
+/** Claim a completed daily mission reward if eligible. */
+export function claimDailyMission(prev, missionId, now = Date.now()) {
+  const base = sanitizeRecords(prev);
+  const m = DAILY_MISSIONS.find((x) => x.id === missionId);
+  const today = todayKey(new Date(now));
+  if (!m || base.daily.date !== today) return { ok: false, next: base };
+  if (base.daily.claimed.includes(missionId)) return { ok: false, next: base };
+  if ((base.daily[m.field] ?? 0) < m.goal) return { ok: false, next: base };
+  return {
+    ok: true,
+    reward: m.reward,
+    next: {
+      ...base,
+      points: base.points + m.reward,
+      daily: { ...base.daily, claimed: [...base.daily.claimed, missionId] },
+      updatedAt: now,
+    },
+  };
 }
 
 /** Sanitize untrusted/legacy records data into a valid v1 records object. */
@@ -173,6 +226,19 @@ export function sanitizeRecords(raw, legacy = {}) {
     season: typeof rk.season === 'string' && rk.season ? rk.season : seasonKey(),
   };
 
+  const today = todayKey();
+  const dr = src.daily && typeof src.daily === 'object' && src.daily.date === today ? src.daily : emptyDaily(today);
+  const daily = {
+    date: today,
+    games: num(dr.games, 0),
+    hits: num(dr.hits, 0),
+    homers: num(dr.homers, 0),
+    strikeouts: num(dr.strikeouts, 0),
+    claimed: Array.isArray(dr.claimed) ? [...new Set(dr.claimed.filter((x) => typeof x === 'string'))] : [],
+  };
+  const validTitles = new Set(TITLES.map((t) => t.id));
+  const title = validTitles.has(src.title) ? src.title : 'rookie';
+
   return {
     version: RECORDS_VERSION,
     games: num(src.games, d.games),
@@ -193,6 +259,8 @@ export function sanitizeRecords(raw, legacy = {}) {
     loadout: { bat: batLoad, pitch: pitchLoad },
     unlockedCosmetics,
     batTheme,
+    title,
+    daily,
     ranked,
     updatedAt: num(src.updatedAt, 0),
   };
@@ -233,6 +301,15 @@ export function mergeRecords(localRaw, remoteRaw) {
     loadout: { ...newer.loadout },
     unlockedCosmetics: [...new Set([...a.unlockedCosmetics, ...b.unlockedCosmetics])],
     batTheme: newer.batTheme,
+    title: newer.title,
+    daily: a.daily.date === b.daily.date ? {
+      date: a.daily.date,
+      games: Math.max(a.daily.games, b.daily.games),
+      hits: Math.max(a.daily.hits, b.daily.hits),
+      homers: Math.max(a.daily.homers, b.daily.homers),
+      strikeouts: Math.max(a.daily.strikeouts, b.daily.strikeouts),
+      claimed: [...new Set([...a.daily.claimed, ...b.daily.claimed])],
+    } : newer.daily,
     ranked: { ...ranked },
     updatedAt: Math.max(a.updatedAt, b.updatedAt, Date.now()),
   };

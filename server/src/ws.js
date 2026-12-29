@@ -130,6 +130,20 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
 
       await store.updateUser(winner.uid, { records: wRec });
       await store.updateUser(loser.uid, { records: lRec });
+
+      await store.recordMatchHistory({
+        matchId: match.matchId,
+        mode: match.mode,
+        uids: [match.players[0].uid, match.players[1].uid],
+        players: [
+          { uid: match.players[0].uid, nickname: match.players[0].nickname, score: match.scores[0] },
+          { uid: match.players[1].uid, nickname: match.players[1].nickname, score: match.scores[1] },
+        ],
+        winnerUid: winner.uid,
+        endReason: match.endReason,
+        elo: eloResult,
+        endedAt: Date.now(),
+      }).catch(() => {});
     }
 
     broadcastMatch(match, 'match_end', { elo: eloResult });

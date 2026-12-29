@@ -28,7 +28,23 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 #book { position: fixed; left: 24px; right: 230px; bottom: 16px; font-size: 20px; font-weight: 700; }
 nav { position: fixed; right: 16px; bottom: 12px; } nav :is(button, a) { display: inline-block; min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font-size: 15px; line-height: 44px; text-decoration: underline; text-underline-offset: 4px; } #code { vertical-align: top; } #code svg { height: 44px; vertical-align: top; } .live :is(#lang, #code) { display: none; } .live nav { paint-order: stroke; -webkit-text-stroke: 5px var(--paper); }
 .away.live::after { content: attr(data-away); position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: .3em .7em; border: 6px solid var(--ink); border-radius: 22px; background: #fff; font-size: 40px; font-weight: 800; white-space: nowrap; }
-body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status) { display: none; }
+body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-btn, #pitch-bar, #speed-badge) { display: none; }
+#cam-btn { position: fixed; right: 24px; top: 144px; min-height: 38px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 800; z-index: 6; box-shadow: 0 3px 0 var(--ink); }
+#cam-btn.on { background: var(--ink); color: #fff; }
+#speed-badge { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); padding: 5px 16px; border: 3px solid var(--ink); border-radius: 999px; background: #18352a; color: #f2c14b; font-size: 18px; font-weight: 800; z-index: 6; pointer-events: none; white-space: nowrap; }
+#pitch-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 5px; max-width: calc(100vw - 140px); overflow-x: auto; padding: 4px 6px; border: 3px solid var(--ink); border-radius: 14px; background: rgba(255,255,255,.92); z-index: 6; }
+#pitch-bar button { min-height: 34px; padding: 0 10px; border: 2px solid transparent; border-radius: 9px; background: var(--paper); font-size: 13px; font-weight: 800; white-space: nowrap; }
+#pitch-bar button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.mission-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-radius: 11px; background: var(--paper); margin-bottom: 6px; font-size: 14px; font-weight: 700; }
+.mission-row button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--red); color: #fff; font-size: 13px; font-weight: 800; }
+.mission-row button:disabled { background: var(--ink); opacity: .4; cursor: default; }
+.title-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.title-chip { min-height: 34px; padding: 0 12px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--paper); font-size: 13px; font-weight: 800; }
+.title-chip.on { background: var(--red); color: #fff; border-color: var(--ink); }
+.title-chip:disabled { opacity: .4; cursor: default; }
+.hist-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }
+.hist-list li { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; background: var(--paper); font-size: 13.5px; font-weight: 700; }
+.hist-win { color: #15803d; } .hist-loss { color: var(--red); }
 body.live #hud-top { display: none; }
 #hud-top { position: fixed; top: 14px; left: 18px; right: 18px; max-width: calc(100vw - 36px); display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 15; pointer-events: none; flex-wrap: wrap; }
 .hud-group { display: flex; align-items: center; gap: 10px; pointer-events: auto; flex-wrap: wrap; }

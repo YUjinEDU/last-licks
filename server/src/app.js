@@ -122,6 +122,12 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
         return sendJson(res, 200, { user }, corsOrigin);
       }
 
+      if (method === 'GET' && pathname === '/api/history') {
+        const limit = Math.min(20, Math.max(1, Number(searchParams.get('limit')) || 10));
+        const items = await store.getMatchHistory(identity.uid, limit);
+        return sendJson(res, 200, { items }, corsOrigin);
+      }
+
       if (method === 'PATCH' && pathname === '/api/me') {
         const body = await readJson(req);
         const v = validateNickname(body.nickname);
