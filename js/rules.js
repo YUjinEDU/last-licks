@@ -18,13 +18,13 @@ const FREE = { x: 0.6, y: 0.5 }, COST = 0.03;     // cells off the best spot tha
 export const place = (thrown) => thrown.at ?? thrown;
 const from = (bat, thrown) => { const p = place(thrown); return { x: p.x - bat.x, y: p.y - bat.y }; };
 /** What is wrong with the way of the bat. y: 1 the ball is above it, -1 below. x: 1 the ball is out at the end, -1 in at the handle. */
-export const wrong = (bat, thrown) => { const { x, y } = from(bat, thrown); return { x: x > PATH.end ? 1 : x < -1 ? -1 : 0, y: Math.abs(y) > PATH.half ? Math.sign(y) : 0 }; };
+export const wrong = (bat, thrown, scale = 1) => { const { x, y } = from(bat, thrown); return { x: x > PATH.end * scale ? 1 : x < -1 ? -1 : 0, y: Math.abs(y) > PATH.half * scale ? Math.sign(y) : 0 }; };
 
 /** What the bat does to the ball. off: seconds late (+) or early (-) against the ball crossing the plate. bat: { x, y }. */
-export function meet(off, bat, thrown, homer = HOMER) {
+export function meet(off, bat, thrown, homer = HOMER, batScale = 1) {
   if (thrown.ball) homer = -1;                    // nobody hits a ball off the zone out of the park
-  const { x, y } = from(bat, thrown), w = wrong(bat, thrown), turn = off * TURN + thrown.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x) + more(y, FREE.y) + (thrown.ball ? 0.03 : 0);
-  if (x > PATH.end + PATH.ball || Math.abs(y) > PATH.half + PATH.ball || Math.abs(off) > (w.y ? FAIR : thrown.ball ? MISS / 2 : MISS)) return { type: 'miss' };
+  const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + thrown.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
+  if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (w.y ? FAIR : thrown.ball ? MISS / 2 : MISS)) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
   if (w.y < 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
   if (w.y > 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
@@ -81,8 +81,8 @@ export function after({ outs, bases, runs, ...rest }, play) {
 }
 
 /** One pitch: the half-inning before, the swing { off, x, y } (null: none), where the pitch was, where the fielders stand. */
-export function pitch(half, swing, thrown, spots, { homer, glove } = {}) {
-  const ball = swing ? meet(swing.off, swing, thrown, homer) : { type: thrown.ball ? 'ball' : 'looked' };
+export function pitch(half, swing, thrown, spots, { homer, glove, batScale = 1 } = {}) {
+  const ball = swing ? meet(swing.off, swing, thrown, homer, batScale) : { type: thrown.ball ? 'ball' : 'looked' };
   if (ball.type === 'ball') {
     if (half.balls < 3) return { ball, half: { ...half, balls: half.balls + 1 } };
     const [one, two, three] = half.bases, forced = [one && two && three && '3-H', one && two && '2-3', one && '1-2'].filter(Boolean).join(';'), code = 'W' + (forced && '.' + forced), play = readEvent(code);

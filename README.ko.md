@@ -1,48 +1,75 @@
-# 야구 도장깨기
+# 야구 도장깨기 (Last Licks)
 
-**브라우저에서 하는 딱 한 이닝짜리 야구.** 아홉 칸에 골라 던지고, 배트를 공에 맞춰 칩니다. 한국 10개 팀과 북미 30개 팀을 하나씩 이겨 보세요. · [English](README.md)
+[![CI](https://github.com/YUjinEDU/last-licks/actions/workflows/ci.yml/badge.svg)](https://github.com/YUjinEDU/last-licks/actions/workflows/ci.yml)
+[![지금 플레이](https://img.shields.io/badge/지금%20플레이-last--licks--kr--26.web.app-bf241b?style=flat)](https://last-licks-kr-26.web.app)
+[![License: MIT](https://img.shields.io/badge/License-MIT-16233f.svg)](LICENSE)
 
-**[지금 하기](https://yujinedu.github.io/last-licks/)**: 설치도 가입도 광고도 없습니다. 휴대폰에서도 컴퓨터에서도 되고, 한 판은 1~2분이에요.
+**프레임워크 없이 순수 ES 모듈과 Canvas로 만든 실시간 1:1 야구·경쟁전 웹 게임.** · [English](README.md)
 
-[![포크볼로 삼진을 잡고 끝내기 홈런을 치는 장면](media/last-licks.ko.gif)](https://yujinedu.github.io/last-licks/)
+**[지금 바로 플레이](https://last-licks-kr-26.web.app)**: 설치도 광고도 없이 휴대폰(한 손)·마우스·키보드로 바로 즐길 수 있습니다. 싱글플레이는 오프라인에서도 동작하며, 구글 로그인 시 3이닝 실시간 1:1 PvP, 친구 초대 링크 대전, 시즌 경쟁전, 서버 검증 리더보드를 이용할 수 있습니다.
 
-- **팀 대결**: 먼저 반 이닝을 막고, 그다음 반 이닝을 칩니다. 비기면 주자를 2루에 두고 한 번 더 합니다.
-- **타자 도전**: 스리아웃 전에 몇 점? 우리가 센 북미 정규시즌 236,770이닝에서 가장 많이 난 점수가 13점이에요.
-- **투수 도전**: 첫 타자부터 몇 명을 연속으로 잡나요? 27명이면 퍼펙트. 실제로는 26,428번 중 9번이었어요.
+[![포크볼로 삼진을 잡고 끝내기 홈런을 치는 장면](media/last-licks.ko.gif)](https://last-licks-kr-26.web.app)
 
-야구팬이 볼거리도 있습니다: 실제 경기 기록으로 만든 [야구 없는 날](https://yujinedu.github.io/rain-delay/).
+---
 
-## 하는 법
+## 주요 기능
 
-스트라이크존은 아홉 칸입니다. 칠해진 띠는 배트가 지나갈 길이고, 진한 곳이 제일 세게 맞는 자리예요. 고리는 공이 가는 곳입니다. 고리가 띠에 닿으면 맞습니다.
+- **실시간 1:1 PvP & 3이닝 경쟁전**: 3이닝(연장 무사 2루 승부치기), **브론즈~마스터** 6티어 ELO/MMR 시즌제, 자동 매치메이킹 큐, 원클릭 친구 초대 링크(`?room=XXXXXX`), 턴 타이머 & 30초 재접속 유예.
+- **8구종 선택 + 구속 파워 시스템**: **직구 · 투심 · 커터 · 슬라이더 · 커브 · 체인지업 · 포크볼 · 너클볼**(공중 와블 물리)을 골라 던집니다. 오래 누를수록 구속(`km/h`)이 올라가고 체력 소모가 커지며, 체력이 낮을수록 제구가 흔들립니다.
+- **투수 시점 카메라 & 구장 연출**: 마운드 뒤에서 홈플레이트를 내려다보는 **투수 시점 / 포수 시점** 전환, 계단식 관중석·페넌트 깃발·실시간 전광판, 홈런 4연발 폭죽 + 비거리(`m`), 끝내기 컨페티.
+- **공정 아케이드 스킬 7종 & 꾸미기**: 타자(*매의 눈, 긴 방망이, 클러치 히터*) · 투수(*강심장, 마구, 165km 파이어볼, 구원 등판*) 전용 SVG 아이콘·컷인 연출. 경쟁전에서는 전 스킬 풀을 공평하게 개방합니다.
+- **프로 규칙 (챌린지 & PvP)**: 일반 `팀 대결`은 미리보기·슬로모션으로 쉽게 입문하고, `타자/투수 도전`과 `실시간 PvP`는 미리보기·슬로모션 없이 순수 1배속 실력 승부로 진행됩니다.
+- **일일 미션 · 칭호 · 최근 대전 기록 · 결과 공유**: 매일 갱신되는 미션, 해금형 칭호, 최근 PvP 10경기 전적, 워들식 결과 공유 복사 버튼.
 
-**던지기.** 던질 칸을 꾹 누르고 있다가 초록에서 뗍니다. 화면 전체가 아홉 칸으로 나뉘어 있어서 존을 정확히 누르지 않아도 되고, 휴대폰에서는 누른 채 밀어서 칸을 바꿀 수 있어요. 노랑에서 떼면 존을 벗어난 볼, 빨강까지 가면 한가운데로 몰리는 실투예요. 볼 넷이면 타자가 걸어 나갑니다. 10점 뒤지면 콜드게임이에요.
+---
 
-| 누르는 길이 | 위 | 가운데 | 아래 |
-|---|---|---|---|
-| 짧게 | **직구** | **직구** | **직구** |
-| 조금 길게 | **슬라이더**: 반대쪽으로 오는 척하다 옆으로 꺾여요 | **슬라이더** | **커브**: 높이 오다가 뚝 떨어져요 |
-| 가장 길게 | **체인지업**: 똑바로 오지만 느려요 | **커브** | **포크볼**: 스트라이크인 척하다 존 아래로 떨어지는 볼이에요 |
+## 아키텍처
 
-- 타자의 배트가 지나갈 길이 칠해져 보입니다. 그 위나 아래, 배트 끝 바깥으로 던지세요. 강한 팀 타자는 자주 숨기고, 되풀이하는 버릇도 읽어요.
-- 던질 때마다 투수가 지치고, 변화구는 더 많이 지칩니다. 지칠수록 초록이 좁아져요.
+프론트엔드는 **빌드 단계 0 · 외부 의존성 0**의 순수 ES 모듈입니다. 핵심 게임 규칙(`js/rules.js`, `js/match.js`, `js/bot.js`, `js/pvp.js`, `js/replay.js`)은 DOM 의존성이 전혀 없어 **브라우저와 Cloud Run Node.js 서버가 동일한 코드를 직접 `import`**합니다.
 
-**치기.** 휴대폰에서는 화면 아무 데나 누른 채 밀면 배트가 따라 움직입니다. 공이 홈에 닿을 때 손을 떼면 휘둘러요. 마우스로는 배트가 커서를 따라오고, 누르면 휘두릅니다.
+```mermaid
+flowchart LR
+  B["브라우저 / Android 앱 (Vanilla ES Modules + Canvas)"]
+  FH["Firebase Hosting (정적 서빙 + /api/** 프록시)"]
+  CR["Cloud Run 서울 (Node.js REST + WebSocket /ws)"]
+  FS["Firestore Native (서울)"]
+  FA["Firebase Auth (Google)"]
+  ENG["공유 순수 엔진 (rules.js · bot.js · pvp.js · replay.js)"]
 
-- 공이 가까이 오면 경기 전체가 느려집니다. 공이 어디로 가는지 보고 배트를 맞추세요. 강한 팀일수록 덜 느려져요.
-- 공 아래를 치면 뜨고, 위를 치면 굴러갑니다. 손잡이 쪽에 맞으면 힘이 없고, 배트 끝을 지나가면 헛스윙이에요.
-- 포수(2)가 앉은 쪽으로 공이 옵니다. 높낮이는 공을 보세요.
-- 노란 고리는 볼이에요. 참으세요. 휴대폰에서는 공이 지나갈 때까지 손을 떼지 않으면 됩니다. 볼 넷이면 1루로 갑니다. 상대 투수도 지치고, 지치면 볼이 늘어요.
+  B -->|"HTTPS 정적 & REST"| FH --> CR
+  B -->|"WSS 실시간 1:1 PvP"| CR
+  B -->|"ID 토큰"| FA
+  CR --> FS
+  CR -.->|"직접 import"| ENG
+  B -.->|"직접 import"| ENG
+```
 
-**키보드**: 화살표로 칸이나 배트를 옮기고 스페이스바로 던지고 칩니다. `0`은 가운데로.
+---
 
-## 돌려 보기
+## 로컬 실행 (명령어 1줄)
 
-설치할 것도 빌드할 것도 없습니다. `npm start`를 치고(파이썬이 필요합니다) http://localhost:8000 을 여세요. 검사는 `npm test`(Node 24), 난이도 계산은 `node tools/balance.mjs`. 진짜 브라우저에서 게임 전체를 돌려 보려면 `uv run tools/check.py`([uv](https://docs.astral.sh/uv/)가 나머지를 받아 옵니다). 한국어 글을 고쳤으면 `uv run tools/font.py`로 글꼴을 다시 자르세요. 다음에 할 일은 [PLAN.md](PLAN.md)에 있습니다. 파일마다 하는 일은 [영어판](README.md#run-it)에 있습니다. 글은 두 언어 모두 `js/words.js` 하나에 모여 있어요.
+```bash
+npm --prefix server install
+npm --prefix server start
+```
 
-## 팀
+브라우저에서 **`http://localhost:8080`** 을 열면 게임 화면과 로컬 API/WebSocket 서버가 한 번에 실행됩니다. 탭 2개를 열어 서로 다른 별명으로 로컬 로그인하면 즉시 1:1 멀티플레이를 테스트할 수 있습니다.
 
-팀마다 정확도, 장타력, 투수, 수비가 1에서 5까지입니다. 2026년 정규시즌 기록으로 정했고, 출처와 셈법은 [SOURCES.md](SOURCES.md)에 있습니다. 구단이나 리그와 관계없는 프로젝트라 팀은 지역과 색으로만 부르고, 선수 이름과 로고는 쓰지 않습니다.
+### 테스트
+```bash
+npm test                     # 규칙·밸런스·리플레이·스킬·폰트 단위 테스트 (32개)
+npm --prefix server test     # REST API + WebSocket PvP·경쟁전·ELO 통합 테스트
+uv run tools/check.py chrome # 실제 Chrome 브라우저 E2E 검증
+```
+
+---
+
+## 배포 및 앱 출시 가이드
+
+- **GCP + Firebase + Google Play Store (Capacitor Android)**: [DEPLOY.md](DEPLOY.md) 참고
+- **개인정보 처리방침**: [privacy.html](privacy.html) (UID·별명·기록만 저장, 광고 없음, 즉시 계정 삭제)
+
+---
 
 The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at "www.retrosheet.org".
 

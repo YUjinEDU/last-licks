@@ -1,7 +1,7 @@
 // Every word on the page, in both languages. Which one is shown: lang.js
 import { HOMER, wrong } from './rules.js';
-const n = (v) => v.toLocaleString('ko'), late = (off) => Math.abs(off) < .032 ? 0 : Math.abs(off) < .056 ? 1 : 2, s = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`, name = { fast: '직구', slider: '슬라이더', change: '체인지업', curve: '커브', fork: '포크볼' };
-const called = { fast: 'Fastball', slider: 'Slider', change: 'Changeup', curve: 'Curve', fork: 'Splitter' };
+const n = (v) => v.toLocaleString('ko'), late = (off) => Math.abs(off) < .032 ? 0 : Math.abs(off) < .056 ? 1 : 2, s = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`, name = { fast: '직구', twoSeam: '투심', cutter: '커터', slider: '슬라이더', change: '체인지업', curve: '커브', fork: '포크볼', knuckle: '너클볼' };
+const called = { fast: 'Fastball', twoSeam: '2-Seam', cutter: 'Cutter', slider: 'Slider', change: 'Changeup', curve: 'Curve', fork: 'Splitter', knuckle: 'Knuckle' };
 
 const ko = {
   self: '한국어', title: '야구 도장깨기', how: '딱 한 이닝. 아홉 칸에 골라 던지고, 배트를 공에 맞춰 칩니다.', bats: '타자 도전', pitches: '투수 도전', choose: '팀 고르기',
@@ -40,6 +40,34 @@ const ko = {
   record: '내 최고 기록!', won: '이겼어요', power: (k) => `전력 ${k}/5`, beatenSo: (l, k, all) => `${l} ${all}팀 중 ${k}팀을 이겼어요`,
   tip: ['타자가 위를 노리면 그 아래로 뚝 떨어지는 커브가 좋아요', '슬라이더는 반대쪽으로 오는 척하다 옆으로 꺾여요', '직구를 기다리는 타자에게는 느린 체인지업', '투 스트라이크면 떨어지는 포크볼에 잘 속아요', '같은 공을 되풀이하면 상대가 읽어요', '변화구를 많이 던지면 내 투수가 빨리 지쳐요', '포수(2)가 앉은 쪽으로 공이 와요. 높낮이는 공을 보세요', '존을 벗어나는 공은 참으세요. 상대 투수도 지쳐요', '타자가 노리는 데서 가장 먼 칸이 안전해요. 하지만 늘 그러면 숨겨요', '몸 쪽 공은 배트를 당겨야 진한 곳에 맞아요'],
   soundOn: '소리 켜짐', soundOff: '소리 꺼짐',
+  points: (p) => `${n(p)}P`, earned: (p) => `+${n(p)}P`,
+  statsBtn: '기록', rankBtn: '순위', loginBtn: '로그인', guest: '게스트', close: '닫기',
+  statsTitle: '내 기록', statGames: '경기', statWinLoss: '승 / 패', statAvg: '타율', statHR: '홈런', statK: '삼진', statBB: '볼넷', statPoints: '포인트',
+  rankTitle: '순위표', week: '이번 주', allTime: '전체', rankEmpty: '아직 등록된 기록이 없어요', rankOffline: '서버에 연결되면 순위표를 볼 수 있어요', rankSaved: '순위에 등록됐어요!', rankNeedLogin: '로그인하면 순위에 올라가요',
+  accountTitle: '계정', nicknameLabel: '별명 (2~16자)', saveBtn: '저장', signInGoogle: '구글로 로그인', signInDev: '로컬 로그인', signOutBtn: '로그아웃', deleteBtn: '계정 지우기', deleteConfirm: '정말 계정과 순위 기록을 지울까요?', nickError: '별명은 2~16자, 금지어 없이 적어 주세요',
+  pitchesShort: (c) => `${c}구`,
+  skillsBtn: '스킬', pvpBtn: '온라인 대전',
+  skillsTitle: '스킬 & 꾸미기', batSkills: '타자 스킬 (1개 장착)', pitchSkills: '투수 스킬 (1개 장착)', cosmeticsTitle: '배트 색 꾸미기',
+  equipped: '장착 중', equip: '장착', unlock: (c) => `${n(c)}P 열기`, fairNote: '경쟁전에서는 모든 스킬이 공평하게 열려요',
+  skillName: { hawk: '매의 눈', longbat: '긴 방망이', clutch: '클러치 히터', steel: '강심장', magic: '마구', fireball: '파이어볼', reliever: '구원 등판' },
+  skillDesc: { hawk: '공 가는 곳이 일찍 보여요', longbat: '배트 궤적이 굵어져요', clutch: '주자·2아웃 찬스에서 장타 폭발', steel: '초록 게이지가 넓어지고 덜 지쳐요', magic: '더 날카롭게 꺾이는 마구', fireball: '165km 불꽃 광속 직구!', reliever: '투수 체력을 100% 즉시 회복!' },
+  cosmeticName: { default: '기본', gold: '골드', emerald: '에메랄드', royal: '로열 퍼플', sakura: '체리' },
+  skillReady: (name) => `${name} 사용`, skillArmed: (name) => `${name} 발동!`, skillUsed: '사용 완료',
+  camPitcher: '투수 시점', camCatcher: '포수 시점', pitchAuto: '자동',
+  missionsTitle: '일일 미션', claimBtn: '받기', claimed: '완료',
+  missionText: { play2: '경기 2판 플레이', hit5: '안타 5개 치기', k3: '삼진 3개 잡기' },
+  titlesTitle: '칭호', titleName: { rookie: '루키', slugger: '홈런왕', drk: '닥터K', breaker: '도장깨기', ranker: '랭커' },
+  historyTitle: '최근 대전 기록', historyEmpty: '아직 온라인 대전 기록이 없어요', privacy: '개인정보 처리방침',
+  hrDist: (m) => `${m}m 홈런!`,
+  shareBtn: '결과 공유', copied: '복사됐어요!', copyInvite: '초대 링크 복사', inviteCopied: '초대 링크가 복사됐어요!', inviteNeedLogin: '로그인하면 바로 방에 참가해요',
+  pvpTitle: '실시간 1:1 대전 (3이닝)', rankedBtn: '경쟁전 매칭', rankedDesc: '3이닝 · 공정 스킬 · ELO 티어',
+  friendlyTitle: '방 코드 친선전', createRoom: '방 만들기', joinRoom: '방 들어가기', roomCodePh: '6자리 코드', roomWaiting: (code) => `방 코드 ${code} · 상대를 기다리는 중…`, cancelWait: '취소',
+  queueWaiting: '비슷한 실력의 상대를 찾는 중…', pvpNeedLogin: '경쟁전은 로그인 후 참가할 수 있어요', pvpRoomErr: '방을 찾을 수 없어요',
+  pvpWaitPitch: '상대 투구 대기 중…', pvpWaitSwing: '상대 타격 대기 중…', pvpYourPitch: '내 투구 차례', pvpYourBat: '내 타격 차례',
+  pvpForfeit: '상대가 나가서 기권승!', pvpOppDC: '상대 연결 끊김… 재접속 대기 중',
+  rankedTab: '경쟁전', seasonLabel: '시즌',
+  tierName: { bronze: '브론즈', silver: '실버', gold: '골드', platinum: '플래티넘', diamond: '다이아', master: '마스터' },
+  mmrChange: (d, mmr) => `${d >= 0 ? '+' : ''}${d} MMR (${mmr})`,
 };
 
 const en = {
@@ -77,5 +105,33 @@ const en = {
   record: 'Your best so far!', won: 'beaten', power: (k) => `Strength ${k} of 5`, beatenSo: (l, k, all) => `${l}: ${k} of ${all} teams beaten`,
   tip: ['The batter waits high? Drop a curve right below', 'A slider heads for the wrong side, then breaks across', 'Batters who wait for a fastball hate a slow changeup', 'With two strikes, many chase a splitter', 'Throw the same pitch again and again, and they read you', 'Breaking balls tire your pitcher faster', 'The catcher (2) sits on the side where the ball will go. Watch the ball for high or low', 'Let balls go by. It tires their pitcher, too', 'The spot furthest from the bat is the safest. Go there every time and they start to hide', 'Inside pitch? Pull the bat in, so that the dark part meets it'],
   soundOn: 'Sound on', soundOff: 'Sound off',
+  points: (p) => `${p.toLocaleString('en')}P`, earned: (p) => `+${p.toLocaleString('en')}P`,
+  statsBtn: 'Stats', rankBtn: 'Ranks', loginBtn: 'Sign in', guest: 'Guest', close: 'Close',
+  statsTitle: 'My stats', statGames: 'Games', statWinLoss: 'W / L', statAvg: 'AVG', statHR: 'HR', statK: 'K', statBB: 'BB', statPoints: 'Points',
+  rankTitle: 'Leaderboard', week: 'This week', allTime: 'All time', rankEmpty: 'No verified scores yet', rankOffline: 'Connect to the server to view rankings', rankSaved: 'Score verified on leaderboard!', rankNeedLogin: 'Sign in to submit to leaderboard',
+  accountTitle: 'Account', nicknameLabel: 'Nickname (2-16 chars)', saveBtn: 'Save', signInGoogle: 'Sign in with Google', signInDev: 'Local sign in', signOutBtn: 'Sign out', deleteBtn: 'Delete account', deleteConfirm: 'Delete your account and rankings?', nickError: 'Use 2-16 valid characters for your nickname',
+  pitchesShort: (c) => `${c}p`,
+  skillsBtn: 'Skills', pvpBtn: 'Online PvP',
+  skillsTitle: 'Skills & Style', batSkills: 'Batter skill (equip 1)', pitchSkills: 'Pitcher skill (equip 1)', cosmeticsTitle: 'Bat colors',
+  equipped: 'Equipped', equip: 'Equip', unlock: (c) => `Unlock ${c}P`, fairNote: 'All skills are unlocked fairly in Ranked PvP',
+  skillName: { hawk: 'Hawk Eye', longbat: 'Big Barrel', clutch: 'Clutch Hitter', steel: 'Ice Veins', magic: 'Trick Pitch', fireball: 'Fireball', reliever: 'Reliever' },
+  skillDesc: { hawk: 'See the pitch spot earlier', longbat: 'Wider bat path and sweet spot', clutch: 'Massive power boost with runners or 2 outs', steel: 'Wider green gauge, zero fatigue', magic: 'Sharper late-breaking pitch', fireball: '165 km/h blazing fastball!', reliever: 'Restore pitcher stamina to 100%!' },
+  cosmeticName: { default: 'Classic', gold: 'Gold', emerald: 'Emerald', royal: 'Royal', sakura: 'Sakura' },
+  skillReady: (name) => `Use ${name}`, skillArmed: (name) => `${name} ON!`, skillUsed: 'Used',
+  camPitcher: 'Pitcher View', camCatcher: 'Catcher View', pitchAuto: 'Auto',
+  missionsTitle: 'Daily Missions', claimBtn: 'Claim', claimed: 'Done',
+  missionText: { play2: 'Play 2 games', hit5: 'Get 5 hits', k3: 'Record 3 strikeouts' },
+  titlesTitle: 'Titles', titleName: { rookie: 'Rookie', slugger: 'Slugger', drk: 'Doctor K', breaker: 'Champion', ranker: 'Ranked Star' },
+  historyTitle: 'Recent PvP Matches', historyEmpty: 'No PvP matches played yet', privacy: 'Privacy Policy',
+  hrDist: (m) => `${m}m HOME RUN!`,
+  shareBtn: 'Share result', copied: 'Copied!', copyInvite: 'Copy invite link', inviteCopied: 'Invite link copied!', inviteNeedLogin: 'Sign in to join the room',
+  pvpTitle: 'Live 1v1 PvP (3 innings)', rankedBtn: 'Ranked Match', rankedDesc: '3 innings · Fair skills · ELO Tiers',
+  friendlyTitle: 'Friend Room', createRoom: 'Create Room', joinRoom: 'Join Room', roomCodePh: '6-char code', roomWaiting: (code) => `Room ${code} · Waiting for opponent…`, cancelWait: 'Cancel',
+  queueWaiting: 'Finding a fair opponent…', pvpNeedLogin: 'Sign in to join Ranked PvP', pvpRoomErr: 'Room not found',
+  pvpWaitPitch: 'Waiting for opponent pitch…', pvpWaitSwing: 'Waiting for opponent swing…', pvpYourPitch: 'Your pitch', pvpYourBat: 'Your turn to bat',
+  pvpForfeit: 'Opponent forfeited — You win!', pvpOppDC: 'Opponent disconnected… waiting',
+  rankedTab: 'Ranked', seasonLabel: 'Season',
+  tierName: { bronze: 'Bronze', silver: 'Silver', gold: 'Gold', platinum: 'Platinum', diamond: 'Diamond', master: 'Master' },
+  mmrChange: (d, mmr) => `${d >= 0 ? '+' : ''}${d} MMR (${mmr})`,
 };
 export const words = { ko, en };

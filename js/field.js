@@ -29,6 +29,12 @@ export const CAMERAS = {
 
 export function project(cam, [x, y]) {
   const a = cam.pitch * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
+  if (cam.reverse) {
+    // Over-the-shoulder pitcher camera looking from behind the mound (y = cam.back) toward home plate (y = 0)
+    const dist = Math.max(12, cam.back - y);
+    const away = dist * cos + cam.up * sin, rise = dist * sin - cam.up * cos;
+    return [cam.cx - cam.zoom * x / away, cam.cy - cam.zoom * rise / away, cam.zoom / away];
+  }
   const away = (y + cam.back) * cos + cam.up * sin, rise = (y + cam.back) * sin - cam.up * cos;
   return [cam.cx + cam.zoom * x / away, cam.cy - cam.zoom * rise / away, cam.zoom / away];
 }

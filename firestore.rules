@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// ===============================================================
+// Last Licks Baseball — Cloud Firestore Security Rules
+// ===============================================================
+//
+// Architecture: Backend-Only Access (Default & Total Client Deny)
+//
+// ALL Firestore reads and writes are performed exclusively by the
+// Cloud Run Node.js backend (`server/src/store.js`) using the
+// Firebase Admin SDK, which bypasses Firestore Security Rules.
+//
+// Web clients NEVER access Firestore directly; they communicate
+// solely with the Cloud Run REST and WebSocket APIs using
+// Firebase Authentication ID tokens.
+//
+// Assumed Data Model (managed exclusively by Firebase Admin SDK):
+//
+// Collection: users/{uid}
+//   - uid: string (required, immutable) - Firebase Auth UID
+//   - nickname: string (required) - Display nickname
+//   - isGuest: bool (required) - Anonymous/guest flag
+//   - records: map (required) - Player career & challenge stats
+//   - createdAt: number (required, immutable) - Epoch ms
+//   - updatedAt: number (required) - Epoch ms
+//
+// Collection: challenge_sessions/{sessionId}
+//   - Server-issued single-use challenge session tokens consumed
+//     transactionally by the backend on score submission.
+//
+// Collection: leaderboards/{boardId}/entries/{uid}
+//   - boardId: "{mode}_{period}" (e.g., "bat_all", "pitch_2026-W53",
+//     "ranked_S1")
+//   - Server-verified leaderboard scores / ranked MMR standings.
+//
+// Collection: match_history/{matchId}
+//   - Server-recorded PvP match results and metadata.
+//
+// NOTE: If direct client Firestore access is ever introduced in
+// the future, replace the blanket deny only for specific paths
+// with strict authentication, ownership, schema, and size-limit
+// validators on both create and update operations.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Deny all direct client read and write access across the entire database.
+    // All legitimate traffic is mediated by the Cloud Run Admin SDK backend.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

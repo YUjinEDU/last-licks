@@ -2,11 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>야구 도장깨기 / Last Licks</title>
-<meta name="description" content="One inning of baseball in the browser: pitch to nine spots, put your bat on the ball, and beat 40 teams one by one. 아홉 칸에 골라 던지고 배트를 공에 맞춰 치는 한 이닝짜리 야구.">
-<meta property="og:title" content="Last Licks / 야구 도장깨기">
-<meta property="og:description" content="One inning of baseball against 40 teams. 아홉 칸에 골라 던지고 배트를 공에 맞춰 치는 한 이닝짜리 야구.">
+<meta name="description" content="Real-time 1v1 PvP & solo browser baseball: 8 pitch types, pitcher view, arcade skills, ranked ELO tiers, and instant play. 설치 없이 바로 즐기는 실시간 1:1 야구·경쟁전·8구종 투구.">
+<meta property="og:title" content="Last Licks / 야구 도장깨기 — 실시간 1:1 야구 & 경쟁전">
+<meta property="og:description" content="No install, instant play: 3-inning 1v1 PvP, 8 pitch types with velocity power, 7 arcade skills, and ELO ranked tiers. 설치 없이 바로 즐기는 실시간 1:1 야구 게임.">
+<meta property="og:url" content="https://last-licks-kr-26.web.app/">
 <meta property="og:image" content="https://yujinedu.github.io/last-licks/media/last-licks.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 27V5h9a6 6 0 0 1 0 12H9m8 0 7 10' fill='none' stroke='%23bf241b' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -18,6 +19,23 @@
 <div id="count" role="img"><p id="outs"><i>×</i><i>×</i><i>×</i></p><p class="dots"><b>B</b><span id="balls"><i></i><i></i><i></i></span> <b>S</b><span id="strikes"><i></i><i></i></span></p><p id="left"><span data-t="left"></span><i></i></p></div>
 <p id="word" role="status"></p>
 <p id="book"></p>
+<button id="skill-btn" type="button" hidden></button>
+<button id="cam-btn" type="button" hidden></button>
+<p id="speed-badge" hidden></p>
+<div id="pitch-bar" hidden></div>
+<p id="pvp-status" hidden></p>
+<div id="cutin" hidden aria-hidden="true"><span id="cutin-icon"></span><div><b id="cutin-name"></b><small id="cutin-desc"></small></div></div>
+<header id="hud-top">
+  <div class="hud-group">
+    <button id="auth-btn" type="button" data-t="loginBtn"></button>
+    <button id="stats-btn" type="button"><span data-t="statsBtn"></span> <b id="pts">0P</b></button>
+  </div>
+  <div class="hud-group">
+    <button id="skills-btn" type="button" data-t="skillsBtn"></button>
+    <button id="rank-btn" type="button" data-t="rankBtn"></button>
+    <button id="pvp-btn" type="button" data-t="pvpBtn"></button>
+  </div>
+</header>
 <main id="menu">
   <h1 data-t="title"></h1>
   <p id="how" data-t="how"></p>
@@ -26,15 +44,18 @@
   <div id="solo"><button type="button" value="bat"><span data-t="bats"></span><small></small></button><button type="button" value="pitch"><span data-t="pitches"></span><small></small></button></div>
   <ul id="teams"></ul>
   <footer>
-    <p><a href="https://yujinedu.github.io/rain-delay/" data-t="sister"></a></p>
-    <p data-t="about"></p>
-    <p lang="en">The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at "www.retrosheet.org".</p>
+    <p><a href="https://yujinedu.github.io/rain-delay/" data-t="sister"></a> · <a href="privacy.html" data-t="privacy"></a></p>
   </footer>
 </main>
 <section id="card" aria-labelledby="result" hidden>
-  <h2 id="result"></h2><p id="line"></p><p id="say"></p><p id="tip"></p>
-  <button id="more" type="button" aria-describedby="result line say tip"></button><button id="back" type="button" data-t="choose"></button>
+  <h2 id="result"></h2><p id="line"></p><p id="say"></p><p id="tip"></p><p id="gain"></p>
+  <button id="more" type="button" aria-describedby="result line say tip"></button>
+  <div class="card-sub"><button id="share-btn" type="button" data-t="shareBtn"></button><button id="back" type="button" data-t="choose"></button></div>
   <p id="keys"></p>
+</section>
+<section id="panel" aria-labelledby="panel-title" hidden>
+  <header><h2 id="panel-title"></h2><button id="panel-close" type="button" data-t="close"></button></header>
+  <div id="panel-body"></div>
 </section>
 <nav><button id="quit" type="button" data-t="quit"></button><button id="sound" type="button"></button><a id="lang" href="?lang=ko"></a><a id="code" href="https://github.com/YUjinEDU/last-licks" aria-label="GitHub"><svg viewBox="0 0 16 16" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></svg></a></nav>
 <script type="module" src="js/main.js"></script>

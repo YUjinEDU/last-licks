@@ -1,58 +1,78 @@
-# Last Licks
+# Last Licks / 야구 도장깨기
 
-**One inning of baseball in your browser, against 40 teams.** Pitch to nine spots. Then put your bat on the ball. · [한국어](README.ko.md)
+[![CI](https://github.com/YUjinEDU/last-licks/actions/workflows/ci.yml/badge.svg)](https://github.com/YUjinEDU/last-licks/actions/workflows/ci.yml)
+[![Play Live](https://img.shields.io/badge/Play%20Live-last--licks--kr--26.web.app-bf241b?style=flat)](https://last-licks-kr-26.web.app)
+[![License: MIT](https://img.shields.io/badge/License-MIT-16233f.svg)](LICENSE)
 
-**[Play now](https://yujinedu.github.io/last-licks/)**: no install, no account, no ads. Phone or computer. A game takes a minute or two.
+**Zero-framework browser baseball with real-time 1v1 PvP, ELO ranked tiers, 8 pitch types, pitcher over-the-shoulder view, and deterministic server-side replay verification.** · [한국어](README.ko.md)
 
-[![A splitter for strike three, then a home run to win it](media/last-licks.gif)](https://yujinedu.github.io/last-licks/)
+**[Play Now (No Install)](https://last-licks-kr-26.web.app)**: Works on mobile (one thumb), mouse, and keyboard. Solo games run 100% offline; sign in with Google for 3-inning live 1v1 PvP, friend invite links, and verified leaderboards.
 
-- **Beat the teams**: hold them for half an inning, then bat for half an inning. If it is even, you go again with a runner on second. 10 teams in Korea, 30 in the US and Canada.
-- **Batting challenge**: how many runs before three outs? In the 236,770 real half-innings we counted, nobody scored more than 13.
-- **Pitching challenge**: how many batters in a row? 27 is a perfect game. It happened 9 times in 26,428 real starts.
+[![Striking out a batter with a splitter and hitting a walk-off home run](media/last-licks.png)](https://last-licks-kr-26.web.app)
 
-No game tonight? [Rain Delay](https://yujinedu.github.io/rain-delay/) has three more things for baseball fans, made from real games.
+---
 
-## How to play
+## Highlights
 
-The strike zone has nine spots. The painted band is the way the bat will go, darker where it hits best. The ring is where the ball goes. Where the ring touches the band, bat meets ball.
+- **Real-Time 1v1 PvP & Ranked Mode**: 3-inning matches (tie-breaker runner on 2nd in extra innings), 6-tier ELO/MMR seasons (**Bronze → Master**), matchmaking queue, 1-click friend invite links (`?room=XXXXXX`), turn timers, and 30s disconnect grace/rejoin.
+- **8 Pitch Types + Velocity Power**: Choose **4-Seam, 2-Seam, Cutter, Slider, Curve, Changeup, Splitter, or Knuckleball** (with knuckle flutter). Hold longer to throw harder (`km/h`) at higher stamina cost — fatigue degrades control.
+- **Pitcher Over-the-Shoulder View & Stadium**: Toggle between Catcher View and Pitcher Mound View with animated bleachers, ballpark pennants, live center-field/grandstand scoreboard, home run fireworks & distance (`m`), and walk-off confetti.
+- **7 Fair Arcade Skills & Cosmetics**: Batter (*Hawk Eye, Big Barrel, Clutch Hitter*) and Pitcher (*Ice Veins, Trick Pitch, Fireball 165 km/h, Reliever 100% heal*) with custom SVG badges and slash cut-ins. All skills are unlocked equally in Ranked PvP.
+- **Pure Skill Challenges & Pro Rules**: Batting Challenge, Pitching Challenge (27-batter perfect game), and PvP disable pitch/bat previews and batting slow-motion for pure real-time reaction skill.
+- **Daily Missions, Titles & Match History**: Claim daily point missions, unlock titles (`Slugger`, `Doctor K`, `Champion`), and track recent PvP match history.
 
-**Pitching.** Hold a spot and let go in the green. The whole screen is split into nine, so you need not aim for the zone itself, and on a phone you can slide to another spot before you let go. In the yellow it misses the zone, in the red it hangs in the middle. Four balls and the batter walks, ten runs behind and the game is called.
+---
 
-| Hold | High | Middle | Low |
-|---|---|---|---|
-| short | **Fastball** | **Fastball** | **Fastball** |
-| longer | **Slider**: heads for the wrong side, then breaks across | **Slider** | **Curve**: starts high and drops |
-| longest | **Changeup**: straight, but slow | **Curve** | **Splitter**: looks like a strike, drops out of the zone |
+## Architecture
 
-- You see the way the batter's bat will go. Throw it above, below or past the end. Batters of the better teams hide it more often, and they notice your habits.
-- Every pitch tires your pitcher, breaking balls more than others. The more tired, the less green.
+The client is **plain ES modules with zero build step and zero frontend dependencies**. Crucially, the pure game rules (`js/rules.js`, `js/match.js`, `js/bot.js`, `js/pvp.js`, `js/replay.js`) have **zero DOM dependency** and are imported directly by the Node.js Cloud Run server for server-authoritative PvP and deterministic solo challenge anti-cheat replay verification.
 
-**Batting.** On a phone, hold a thumb anywhere on the screen and drag: the bat moves along with it. Let go when the ball reaches the plate, and you swing. With a mouse, the bat follows the pointer and a click swings.
+```mermaid
+flowchart LR
+  B["Browser / Android App (Vanilla ES Modules + Canvas)"]
+  FH["Firebase Hosting (Static + /api/** proxy)"]
+  CR["Cloud Run Seoul (Node.js REST + WebSocket /ws)"]
+  FS["Firestore Native (Seoul)"]
+  FA["Firebase Auth (Google)"]
+  ENG["Shared Pure Rules (rules.js · bot.js · pvp.js · replay.js)"]
 
-- The whole game slows down as the ball comes near, so you can see where it ends and bring the bat there. The better the team, the less it slows.
-- Under the ball it goes up, over the ball it stays on the ground. At the handle there is no power, past the end you miss.
-- The catcher, 2, sits on the side where the ball will go. Watch the ball for high or low.
-- A yellow ring is a ball. Do not swing: on a phone, just keep holding until it has gone by. After four of them you walk. Their pitcher tires, too, and then he misses more often.
+  B -->|"HTTPS Static & REST"| FH --> CR
+  B -->|"WSS Realtime 1v1 PvP"| CR
+  B -->|"ID Token"| FA
+  CR --> FS
+  CR -.->|"imports directly"| ENG
+  B -.->|"imports directly"| ENG
+```
 
-**Keyboard**: arrow keys move the spot or the bat, space pitches and swings, `0` goes to the middle.
+---
 
-## Run it
+## Run Locally (One Command)
 
-There is nothing to install and nothing to build. `npm start` (it needs Python) and open http://localhost:8000. Tests: `npm test`, with Node 24. How hard it is, played thousands of times without a page: `node tools/balance.mjs`. The whole game in a real browser: `uv run tools/check.py` ([uv](https://docs.astral.sh/uv/) fetches the rest). After a change of a Korean text, `uv run tools/font.py` cuts the font again. What comes next: [PLAN.md](PLAN.md), in Korean.
+No build step required (Node.js 22+):
 
-| File | What it does |
-|---|---|
-| `js/rules.js` | What a swing does. There is no luck in here |
-| `js/bot.js` | What the other team waits for, swings at and throws, and which pitch comes out of your gauge |
-| `js/match.js` | The three games: score, sides, stamina, the end |
-| `js/direct.js`, `scene.js`, `pen.js`, `field.js`, `play.js` | Turn one line of a scorebook into movement. From By the Numbers in [Rain Delay](https://github.com/YUjinEDU/rain-delay) |
-| `js/main.js`, `view.js`, `sound.js` | The page, the picture, the sound |
-| `js/words.js` | Every word, in English and Korean. Another language is one more object in there |
+```bash
+npm --prefix server install
+npm --prefix server start
+```
 
-## The teams
+Open **`http://localhost:8080`** — serves both the game and local dev API/WebSocket server (`AUTH_MODE=dev`, `STORAGE_MODE=file`). Open two tabs with different local nicknames to test live 1v1 PvP locally!
 
-Contact, power, pitching and fielding, each from 1 to 5, from the regular season of 2026. Where the numbers come from and how they are made: [SOURCES.md](SOURCES.md). This project has no connection with any club or league. Teams are called by their place and a colour, and there are no player names and no logos.
+### Tests
+```bash
+npm test                     # 32 unit, rules, balance, replay, skills & font tests
+npm --prefix server test     # HTTP API & WebSocket PvP / Ranked ELO integration tests
+uv run tools/check.py chrome # Full Playwright real-browser verification
+```
+
+---
+
+## Deployment & Android App Roadmap
+
+- **GCP + Firebase**: See [DEPLOY.md](DEPLOY.md) for Cloud Run (`asia-northeast3`), Firestore Security Rules (`firestore.rules`), Firebase Hosting, and Google Play Store (Capacitor Android) packaging.
+- **Privacy Policy**: [privacy.html](privacy.html) (minimal UID + nickname storage, zero ads, instant account deletion).
+
+---
 
 The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at "www.retrosheet.org".
 
-Code: [MIT](LICENSE). Fonts: SIL OFL ([National Park](fonts/NationalPark-OFL.txt), [Jua](fonts/Jua-OFL.txt)).
+Code is [MIT](LICENSE); fonts are SIL OFL ([National Park](fonts/NationalPark-OFL.txt), [Jua](fonts/Jua-OFL.txt)).

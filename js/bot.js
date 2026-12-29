@@ -17,15 +17,26 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
 // travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.62, cost: 1 }, slider: { travel: 0.74, cost: 1.3, bends: [2, 0] }, change: { travel: 0.9, cost: 1 }, curve: { travel: 0.87, cost: 1.3, bends: [1.2, 2.2] }, fork: { travel: 0.69, cost: 1.6, bends: [0, 1.5] },
+  fast: { travel: 0.62, cost: 1, kmh: [138, 158], arc: 0.4, exp: 3.0 },
+  slider: { travel: 0.74, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.9, exp: 4.2 },
+  change: { travel: 0.9, cost: 1, kmh: [114, 132], arc: 2.0, exp: 3.2 },
+  curve: { travel: 0.87, cost: 1.3, bends: [1.2, 2.2], kmh: [108, 126], arc: 3.4, exp: 3.0 },
+  fork: { travel: 0.69, cost: 1.6, bends: [0, 1.5], kmh: [124, 142], arc: 0.7, exp: 4.8 },
 };
+export const ALL_KINDS = {
+  ...KINDS,
+  twoSeam: { travel: 0.65, cost: 1.05, bends: [-1.0, 0.7], kmh: [134, 152], arc: 0.6, exp: 3.6 },
+  cutter: { travel: 0.66, cost: 1.15, bends: [1.3, 0.3], kmh: [132, 149], arc: 0.6, exp: 4.4 },
+  knuckle: { travel: 0.98, cost: 1.1, bends: [1.2, 1.3], kmh: [96, 112], arc: 2.6, exp: 2.8, wobble: true },
+};
+export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
 export const CHOICE = { 1: ['fast', 'slider', 'change'], 0: ['fast', 'slider', 'curve'], [-1]: ['fast', 'curve', 'fork'] };
 /** Off the zone, as near to a cell as can be, but never on the side of the batter, who stands there. other: the second way out. */
 const beyond = (x, y, other) => ({ ball: true, at: x > 0 && (other || !y) ? { x: 2, y } : { x, y: 2 * (y || (other ? -1 : 1)) } });
 /** Where it seems to go until it breaks. It comes from the inside to the outer cells and from the outside to the others, so never through the batter. */
 export function seems(p) {
-  const { x, y } = place(p), [dx, dy] = KINDS[p.kind].bends ?? [0, 0];
+  const { x, y } = place(p), [dx, dy] = (ALL_KINDS[p.kind] ?? KINDS.fast).bends ?? [0, 0];
   return p.missed || p.slip ? { x, y } : { x: x > 0 ? x - dx : x + dx, y: y + dy };
 }
 export const TURNS = 0.62;                                     // how much of the way it has come when everybody can see that
@@ -43,10 +54,37 @@ export const FULL = 1.2, MARKS = [0.33, 0.66, 0.99], TAP = 0.15; // s until the 
 export const green = (left) => 0.055 + 0.045 * left;
 /** The pitch that comes of holding for t s. Too short or between two marks it misses the zone, too long it hangs in the middle. */
 export function thrownAt({ x, y }, t, left = 1) {
-  const i = MARKS.reduce((best, m, k) => Math.abs(t - m) < Math.abs(t - MARKS[best]) ? k : best, 0), kind = CHOICE[y][i], { travel } = KINDS[kind];
-  if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 1 };
-  if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, missed: true, ...beyond(x, y, t > MARKS[0]) };
-  return { x, y, kind, travel, ...kind === 'fork' && beyond(x, y) };
+  const i = MARKS.reduce((best, m, k) => Math.abs(t - m) < Math.abs(t - MARKS[best]) ? k : best, 0), kind = CHOICE[y][i], { travel, kmh } = KINDS[kind];
+  const speed = kmh ? Math.round(kmh[0] + (kmh[1] - kmh[0]) * (0.45 + 0.45 * left)) : 145;
+  if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 1, kmh: 128 };
+  if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, kmh: speed - 4, missed: true, ...beyond(x, y, t > MARKS[0]) };
+  return { x, y, kind, travel, kmh: speed, ...kind === 'fork' && beyond(x, y) };
+}
+/**
+ * Power-pitch mode: player selects the pitch `kind` first, then holds to charge velocity.
+ * Longer hold -> faster km/h & shorter travel, higher stamina cost; low stamina (`left`) degrades control.
+ */
+export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, controlBonus = 0) {
+  const spec = ALL_KINDS[kind] ?? KINDS.fast;
+  const power = clamp((t - TAP) / (FULL - TAP), 0, 1);
+  // Over-holding past 95% hangs in the middle (slip)
+  const slipLine = 0.93 + 0.05 * left + controlBonus * 0.06;
+  if (power > slipLine) {
+    return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.96, kmh: 126, power, costScale: 1.3 };
+  }
+  const [minK, maxK] = spec.kmh ?? [135, 155];
+  const fatiguePenalty = (1 - left) * 8;
+  const kmh = Math.max(90, Math.round(minK + power * (maxK - minK) - fatiguePenalty));
+  const travel = spec.travel * (1.12 - 0.22 * power) * (1 + (1 - left) * 0.08);
+  // Stamina cost scales with velocity effort
+  const costScale = 0.65 + 0.95 * power;
+  // Low stamina + high effort increases wildness (control miss chance)
+  const wildChance = Math.max(0, (1 - left) * (0.18 + 0.38 * power) - controlBonus);
+  const missed = rand() < wildChance;
+  if (missed) {
+    return { x, y, kind, travel, kmh, power, costScale, missed: true, ...beyond(x, y, rand() < 0.5) };
+  }
+  return { x, y, kind, travel, kmh, power, costScale, ...(kind === 'fork' ? beyond(x, y) : {}) };
 }
 const steps = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 /** The pitch as his team remembers it. two: it came with two strikes. far: it went as far as it could from the cell he let you see. */
@@ -63,7 +101,7 @@ export function guess(b, strikes, past, rand) {
   return { x: one(ROWS, rand), y: one(ROWS.filter((y) => CHOICE[y].includes(kind)), rand), kind, hides };
 }
 /** How much earlier (+) or later (-) the ball comes than he waits for, s of the swing. */
-export const rushed = (thrown, want) => 0.42 * (KINDS[want.kind].travel - thrown.travel);
+export const rushed = (thrown, want) => 0.42 * ((ALL_KINDS[want.kind] ?? KINDS.fast).travel - thrown.travel);
 /** His swing: { off, x, y }, or null if he lets the ball go. past: as for guess(). */
 export function swing(b, thrown, want, strikes, past, rand) {
   const eye = clamp(0.45 + 0.04 * b.contact, 0, 0.85), late = clamp(0.12 + 0.05 * b.contact + 0.6 * share(past.slice(-5), (p) => p.kind === thrown.kind), 0, 0.8), end = place(thrown), first = want.kind === thrown.kind ? end : seems(thrown), noise = (0.05 - 0.005 * b.contact) * bell(rand), hand = () => (0.3 - 0.03 * b.contact) * bell(rand);
