@@ -58,13 +58,20 @@ async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
 }
 
 async function initFirebase() {
-  if (!CONFIG.firebase) return;
+  let fbCfg = CONFIG.firebase;
+  if (!fbCfg && CONFIG.autoFirebaseInit) {
+    try {
+      const r = await fetch('/__/firebase/init.json');
+      if (r.ok) fbCfg = await r.json();
+    } catch {}
+  }
+  if (!fbCfg) return;
   try {
     const [{ initializeApp }, { getAuth, GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut }] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'),
     ]);
-    const app = initializeApp(CONFIG.firebase);
+    const app = initializeApp(fbCfg);
     const auth = getAuth(app);
     state.fbAuth = { auth, signInWithPopup, signOut };
     state.fbGoogleProvider = new GoogleAuthProvider();

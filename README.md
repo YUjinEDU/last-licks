@@ -8,7 +8,23 @@
 
 **[Play Now (No Install)](https://last-licks-kr-26.web.app)**: Works on mobile (one thumb), mouse, and keyboard. Solo games run 100% offline; sign in with Google for 3-inning live 1v1 PvP, friend invite links, and verified leaderboards.
 
-[![Striking out a batter with a splitter and hitting a walk-off home run](media/last-licks.png)](https://last-licks-kr-26.web.app)
+[![Pitcher view, skill cut-in, and breaking-ball flight](media/gameplay-v2.gif)](https://last-licks-kr-26.web.app)
+
+---
+
+## Screenshots & Gameplay
+
+| Pitcher Mound View & 8 Pitch Types | Arcade Skill Cut-In |
+| :---: | :---: |
+| ![Pitcher view with home grandstand, scoreboard, and 8-pitch selector](media/pitcher-view.png) | ![Slash cut-in banner when activating a skill](media/skill-cutin.png) |
+
+| 7 Fair Skills & Bat Cosmetics | Outfield Stadium & Scoreboard |
+| :---: | :---: |
+| ![Skills and cosmetics customization panel](media/skills-panel.png) | ![Catcher view with outfield bleachers, pennants, and scoreboard](media/stadium-view.png) |
+
+| Main Menu & Floating HUD | Splitter Strikeout & Walk-Off HR |
+| :---: | :---: |
+| ![Main menu with top HUD bar for stats, skills, ranks, and online PvP](media/menu-hud.png) | ![Classic splitter strikeout and walk-off home run GIF](media/last-licks.gif) |
 
 ---
 

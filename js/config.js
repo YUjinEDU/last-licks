@@ -21,15 +21,10 @@ function inferApiBase() {
 
 const PROD_HOST = typeof location !== 'undefined' && (location.hostname === 'last-licks-kr-26.web.app' || location.hostname === 'last-licks-kr-26.firebaseapp.com');
 
-const PROD_FIREBASE = {
-  apiKey: 'AIzaSyCGl2jDcY84cEBmia2bd3bp_OVP59HA990',
-  authDomain: 'last-licks-kr-26.firebaseapp.com',
-  projectId: 'last-licks-kr-26',
-  appId: '1:990178196397:web:d042a60e7c6ad68cab7f24',
-};
-
 export const CONFIG = {
   apiBase: inferApiBase(),
   wsBase: params.get('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : null),
-  firebase: injected.firebase ?? (PROD_HOST ? PROD_FIREBASE : null),
+  // Loaded dynamically from Firebase Hosting's reserved /__/firebase/init.json in production (no hardcoded API key in git).
+  firebase: injected.firebase ?? null,
+  autoFirebaseInit: PROD_HOST,
 };
