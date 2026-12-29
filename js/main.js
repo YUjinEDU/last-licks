@@ -166,8 +166,8 @@ function pause(title, small) {
 }
 const breathe = () => { for (const p of Object.values(scene.players)) p.breath = true; };
 
-/** s since t0. When I bat, it runs slowly while the ball is near, so that I can see where it ends and bring the bat there. */
-const clock = (t) => mode === 'pitch' && !g.top ? bot.slowed(t - t0, cross - (1 - bot.NEAR) * thrown.travel, cross + SWINGS, thrown.slow) : t - t0;
+/** s since t0. Slow-motion applies ONLY in casual single-player ('match'); challenges ('bat') and PvP run at true 1x speed. */
+const clock = (t) => mode === 'pitch' && !g.top && g.mode === 'match' ? bot.slowed(t - t0, cross - (1 - bot.NEAR) * thrown.travel, cross + SWINGS, thrown.slow) : t - t0;
 /** The next pitch, or whatever comes instead of it. */
 function next(t) {
   if (later) { later.run(); later = null; }       // the player did not wait for the end
@@ -502,14 +502,26 @@ pvpClient.onPvpMessage((msg) => {
 // ------------------------------------------------------------------ frame and hands
 let last = 0;
 const eased = () => shot * shot * (3 - 2 * shot);
-/** What the zone shows now. */
+/** What the zone shows now. Previews (incoming pitch ring & batter guess band) are ONLY shown in casual 'match' mode; challenges & PvP are pure skill with no previews. */
 function plate(s) {
   if (['menu', 'break', 'pvp_wait'].includes(mode) || shot > .5) return null;
   const alpha = 1 - 2 * shot, way = mode === 'pitch' ? (s - RELEASE) / thrown?.travel : 1;
+  const isPro = g.mode !== 'match';
   const effectiveTurns = thrown?.turns ?? bot.TURNS;
-  if (!g.top) return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball: way < thrown.shows ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown };          // a ring where the ball is going, as soon as a good eye could tell
+  if (!g.top) {
+    const showRing = !isPro || skillArmed === 'hawk' || thrown?.hawk;
+    const ball = !showRing ? null : way < thrown.shows ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
+    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball };
+  }
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
-  return { alpha, bat: want.hides && bat === want ? null : bat, hides: want.hides && bat === want, ball: mode === 'aim' ? cell : thrown, gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind: g.mode === 'pitch' ? null : selectedKind } };
+  const hideGuess = isPro && !came && !live;
+  return {
+    alpha,
+    bat: hideGuess || (want.hides && bat === want) ? null : bat,
+    hides: !isPro && want.hides && bat === want,
+    ball: mode === 'aim' ? cell : (isPro ? null : thrown),
+    gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind: g.mode === 'pitch' ? null : selectedKind },
+  };
 }
 function frame() {
   requestAnimationFrame(frame);

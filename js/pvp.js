@@ -75,11 +75,11 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   }
 
   const thrown = throwWithSkill({ x, y }, clampedHold, m.left[pIdx], activeSkill, selectedKind);
-  // Standard fair PvP pitch speed & slow-mo
+  // Pure real-time PvP: no slow-motion, no pitch-location preview (unless Hawk Eye skill is activated)
   const pvpThrown = {
     ...thrown,
-    shows: 0.34,
-    slow: 0.44,
+    shows: 1,
+    slow: 1,
   };
 
   m.pendingPitch = {
