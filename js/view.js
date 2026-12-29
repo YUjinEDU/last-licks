@@ -6,10 +6,12 @@ import { W as WORDS } from './lang.js';
 import { PATH, place } from './rules.js';
 const PAPER = '#dbe7d2', WHITE = '#fff'; export const INK = '#16233f', RED = '#bf241b', BLUE = '#1f5bb5', OFF = '#f2c14b';
 const g = document.getElementById('field').getContext('2d'), mix = (a, b, u) => a + (b - a) * u, HOME = structuredClone(SPOTS[8]), PLATE = [1, 1.6];
-export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED, batStick: null }; let near, mound, wide, lines, seen, zone, tall, pitcherCam = false;
+export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED, batStick: null }; let near, mound, wide, lines, seen, nearZone, moundZone, tall, pitcherCam = false;
 const particles = [];
+const curZone = () => (pitcherCam ? moundZone : nearZone);
+const curNear = () => (pitcherCam ? mound : near);
 
-export function setPitcherCam(on) { pitcherCam = !!on; }
+export function setPitcherCam(on) { pitcherCam = !!on; seen = ''; }
 export function spawnCelebration(kind = 'homer') {
   const W = cam.w || 1200, H = cam.h || 800;
   const colors = ['#f2c14b', '#bf241b', '#38bdf8', '#22c55e', '#f472b6', '#ffffff'];
@@ -38,12 +40,17 @@ export function size() {
   if (tall) {                                     // a tall screen: look down more steeply, so that the ball has a longer way to come
     const top = h * .27, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 24, back: 40, up: 150, zoom: 700 * k, cx: 390, cy: 0, body: 128 * Math.max(.75, k) };
     near.cy = top - project(near, HOME)[1];
-    mound = { w, h, pitch: 18, back: 92, up: 40, zoom: 620 * k, cx: 390, cy: h * 0.42, body: 128 * Math.max(.75, k), reverse: true };
+    mound = { w, h, pitch: 12, back: 92, up: 24, zoom: 620 * k, cx: 390, cy: h * 0.44, body: 128 * Math.max(.75, k), reverse: true };
   } else {
     near = { w, h, pitch: 18, back: 62, up: 44, zoom: 1000, cx: w / 2, cy: 330 + low, body: 150 };
-    mound = { w, h, pitch: 14, back: 94, up: 30, zoom: 860, cx: w / 2, cy: h * 0.44, body: 150, reverse: true };
+    mound = { w, h, pitch: 10, back: 92, up: 22, zoom: 860, cx: w / 2, cy: h * 0.47, body: 146, reverse: true };
   }
-  const [x, y, s] = project(near, PLATE), b = sizeAt(near, PLATE), u = tall ? 1.45 : 1; zone = { x: x + (u - 1) * .4 * b, y: y - (.12 + .5 * u) * b, w: .46 * u * b, h: .5 * u * b, a: .46 * u * b / 1.5, c: .5 * u * b / 1.5, s, plate: y, b };          // w, h: half its width and height; a, c: the width and height of a cell. Drawn big, so that nine cells can be told apart, and more so on a phone
+  const makeZone = (c, uScale) => {
+    const [x, y, s] = project(c, PLATE), b = sizeAt(c, PLATE), u = (tall ? 1.45 : 1) * uScale;
+    return { x: x + (u - 1) * .4 * b, y: y - (.12 + .5 * u) * b, w: .46 * u * b, h: .5 * u * b, a: .46 * u * b / 1.5, c: .5 * u * b / 1.5, s, plate: y, b };
+  };
+  nearZone = makeZone(near, 1);
+  moundZone = makeZone(mound, 1.32);
   seen = '';
 }
 /** 0: behind the plate (or pitcher mound when pitcherCam is active), 1: high up. */
@@ -55,16 +62,19 @@ export const look = (u) => {
 
 /** Where this pitch, or the best spot of this bat, crosses the plate: the spot on the ground and the height, as Scene.fly takes them. For the batter: how high he brings the bat, in his own heights, and how far he steps for its end to get there. */
 export function over(pitch) {
-  const { x, y } = place(pitch), to = [(zone.x - near.cx + x * zone.a) / zone.s, PLATE[1]], up = zone.plate - zone.y + y * zone.c, own = .8 * zone.b; return { to, high: up / zone.s - 4, reach: up / own, step: to[0] + 1 - BOX[0] - own / zone.s };
+  const z = curZone(), c = curNear(), { x, y } = place(pitch);
+  const dx = c.reverse ? -(z.x - c.cx + x * z.a) / z.s : (z.x - c.cx + x * z.a) / z.s;
+  const to = [dx, PLATE[1]], up = z.plate - z.y + y * z.c, own = .8 * z.b;
+  return { to, high: up / z.s - 4, reach: up / own, step: to[0] + 1 - BOX[0] - own / z.s };
 }
 /** From where a pitch ends to where it seems to go, on the screen, up is plus. */
 export const apart = (pitch, to) => {
-  const { x, y } = place(pitch), k = pitch?.magic ? 2.0 : 1;
-  return [(to.x - x) * zone.a * k, (to.y - y) * zone.c * k];
+  const z = curZone(), { x, y } = place(pitch), k = pitch?.magic ? 2.0 : 1;
+  return [(to.x - x) * z.a * k, (to.y - y) * z.c * k];
 };
-const cells = (px, py) => { const k = near.w / innerWidth; return { x: px * k / zone.a, y: -py * k / zone.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });
+const cells = (px, py) => { const z = curZone(), c = curNear(), k = c.w / innerWidth; return { x: px * k / z.a, y: -py * k / z.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });
 /** Where a point of the page is, in cells from the middle of the zone. */
-const spot = (px, py) => { const p = cells(px, py), o = { x: zone.x / zone.a, y: -zone.y / zone.c }; return { x: p.x - o.x, y: p.y - o.y }; };
+const spot = (px, py) => { const z = curZone(), p = cells(px, py), o = { x: z.x / z.a, y: -z.y / z.c }; return { x: p.x - o.x, y: p.y - o.y }; };
 /** The cell a point of the page belongs to. The whole screen counts, so that a thumb need not cover the ball, and for a thumb the middle is wider than it is drawn. */
 export function cellAt(px, py, thumb) { const p = spot(px, py), to = (v) => Math.abs(v) < (thumb ? .8 : .5) ? 0 : Math.sign(v); return { x: to(p.x), y: to(p.y) }; }
 /** The bat under a point of the page, and a bat that is moved along with a thumb, by so many pixels. */
@@ -260,9 +270,114 @@ function stadium(info) {
   g.globalAlpha = 1;
 }
 
+/** Home-plate grandstand, backstop net, cheering crowd, and upper-deck scoreboard for Pitcher View (cam.reverse). */
+function homeGrandstand(info) {
+  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
+  const rowPts = (y, z, halfW = 135, steps = 20) => Array.from({ length: steps + 1 }, (_, i) => {
+    const x = -halfW + (2 * halfW * i) / steps;
+    const curveY = y - Math.abs(x) * 0.18;
+    return projUp(x, curveY, z);
+  });
+
+  // 1. Grandstand tiered backdrop behind home plate
+  const bot = rowPts(-36, 0), top = rowPts(-106, 56);
+  g.beginPath();
+  bot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  for (let i = top.length - 1; i >= 0; i--) g.lineTo(top[i][0], top[i][1]);
+  g.closePath();
+  g.fillStyle = '#c8d8be';
+  g.fill();
+  g.strokeStyle = INK; g.globalAlpha = 0.28; g.lineWidth = 2; g.stroke();
+
+  // Bench rows
+  for (let r = 0; r < 5; r++) {
+    const pts = rowPts(-44 - r * 14, 10 + r * 10);
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.strokeStyle = INK; g.globalAlpha = 0.2; g.lineWidth = 1.8; g.stroke();
+  }
+
+  // 2. Dark-green backstop wall behind catcher
+  const wallBot = rowPts(-34, 0, 120), wallTop = rowPts(-34, 9, 120);
+  g.beginPath();
+  wallBot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  for (let i = wallTop.length - 1; i >= 0; i--) g.lineTo(wallTop[i][0], wallTop[i][1]);
+  g.closePath();
+  g.globalAlpha = 0.86; g.fillStyle = '#2d5a43'; g.fill();
+  g.globalAlpha = 0.72; g.strokeStyle = OFF; g.lineWidth = 2.4;
+  g.beginPath(); wallTop.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+
+  // 3. Cheering grandstand spectators
+  const t = info?.time ?? 0, cheer = info?.cheer ?? 0, calm = info?.calm ?? false;
+  const palette = [inks.field, inks.bat, OFF, WHITE];
+  g.globalAlpha = 0.85;
+  for (const c of CROWD) {
+    const x = (c.deg / 44) * 115;
+    if (Math.abs(x) < 26 && c.row >= 2) continue; // clear behind upper scoreboard
+    const y = -44 - c.row * 14 - Math.abs(x) * 0.16;
+    const hop = calm ? 0 : cheer > 0
+      ? Math.abs(Math.sin(t * 11 + c.phase)) * (3 + 6 * cheer)
+      : Math.sin(t * 1.8 + c.phase) * 0.6;
+    const [px, py, s] = projUp(x, y, 12 + c.row * 10 + hop);
+    const rad = Math.max(2.5, 4.0 * s * c.size);
+    g.fillStyle = palette[c.tone];
+    g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = INK; g.lineWidth = Math.max(0.8, 1.1 * s); g.stroke();
+  }
+
+  // 4. Backstop protective net (subtle vertical wires behind home plate)
+  g.globalAlpha = 0.14; g.strokeStyle = INK; g.lineWidth = 1.2;
+  for (let x = -48; x <= 48; x += 8) {
+    const [x0, y0] = projUp(x, -34, 9), [x1, y1] = projUp(x, -34, 34);
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+
+  // 5. Upper-deck Grandstand Scoreboard (본부석 전광판)
+  const [sx, syBase, s] = projUp(0, -104, 34);
+  const bw = Math.max(176, 62 * s), bh = Math.max(82, 30 * s);
+  const left = sx - bw / 2, topY = syBase - bh;
+  g.globalAlpha = 0.96; g.fillStyle = '#18352a';
+  g.beginPath(); g.roundRect(left, topY, bw, bh, 9); g.fill();
+  g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+  const pad = bw * 0.05;
+  g.fillStyle = '#10241c';
+  g.beginPath(); g.roundRect(left + pad, topY + pad, bw - pad * 2, bh - pad * 2, 5); g.fill();
+
+  const fSmall = Math.max(10, bh * 0.17), fScore = Math.max(14, bh * 0.28);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const them = info?.them ?? 0, me = info?.me ?? 0, inn = info?.inning ?? 1, topHalf = info?.top ?? true;
+  const modeLabel = info?.pvp ? 'PvP' : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
+  g.font = `800 ${fSmall}px "National Park", Jua, sans-serif`; g.fillStyle = OFF;
+  g.fillText(modeLabel, sx - bw * 0.31, topY + bh * 0.28);
+  g.font = `800 ${fScore}px "National Park", Jua, sans-serif`; g.fillStyle = '#fff8dc';
+  const scoreTxt = info?.mode === 'bat' ? `${me}` : info?.mode === 'pitch' ? `${info.row ?? 0}/27` : `${them} : ${me}`;
+  g.fillText(scoreTxt, sx + bw * 0.1, topY + bh * 0.28);
+
+  const by = topY + bh * 0.56, bulbR = Math.max(3, bh * 0.055);
+  const drawBulbs = (label, xStart, count, max, color) => {
+    g.font = `800 ${fSmall * 0.9}px "National Park", Jua, sans-serif`; g.fillStyle = '#a8c3b4'; g.fillText(label, xStart, by);
+    for (let i = 0; i < max; i++) {
+      g.beginPath(); g.arc(xStart + bw * 0.065 + i * bulbR * 2.7, by, bulbR, 0, Math.PI * 2);
+      g.fillStyle = i < count ? color : '#25473a'; g.fill();
+    }
+  };
+  drawBulbs('B', left + bw * 0.14, info?.balls ?? 0, 3, OFF);
+  drawBulbs('S', left + bw * 0.48, info?.strikes ?? 0, 2, '#f08a3c');
+  drawBulbs('O', left + bw * 0.74, info?.outs ?? 0, 2, '#e04f44');
+
+  const banner = info?.banner || 'LAST LICKS PARK';
+  const flash = info?.banner && !calm && Math.sin(t * 14) > 0;
+  g.fillStyle = flash ? RED : '#0c1c15';
+  g.beginPath(); g.roundRect(left + pad * 1.4, topY + bh * 0.71, bw - pad * 2.8, bh * 0.2, 3); g.fill();
+  g.font = `800 ${Math.max(9, bh * 0.15)}px "National Park", Jua, sans-serif`;
+  g.fillStyle = flash ? WHITE : OFF;
+  g.fillText(banner.slice(0, 18), sx, topY + bh * 0.815);
+  g.globalAlpha = 1;
+}
+
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
 function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
-  const { x, y, w, h, a, c } = zone, box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
+  const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
   g.globalAlpha = .8 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
   g.globalAlpha = .35 * alpha; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
   g.globalAlpha = alpha; g.lineWidth = 5; box(x - w, y - h, x + w, y + h, 10); g.stroke();
@@ -304,7 +419,7 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
 function say(text, x, y, px, ink, side = 'center') { g.font = `800 ${px}px "National Park", Jua, sans-serif`; g.textAlign = side; g.textBaseline = 'middle'; g.lineWidth = px * .3; g.strokeStyle = PAPER; g.strokeText(text, x, y); g.fillStyle = ink; g.fillText(text, x, y); }
 /** The gauge: green where a pitch goes where it should, yellow where it misses the zone, red where it hangs in the middle. t: s the button is down; row: 1, 0 or -1, the height of the cell; left: the strength of the pitcher. */
 function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind = null }) {
-  const { x, y, w, h, b } = zone;
+  const { x, y, w, h, b } = curZone();
   // On a tall screen the gauge lies above the zone, where no thumb covers it; on a wide one it stands beside it, so that the pitcher can be seen.
   const flat = tall, l = flat ? 1.5 * b : h, px = Math.max(26, .17 * b), at = flat ? (u) => [x - l + 2 * l * u / FULL, y - h - .42 * b] : (u) => [x + w + .3 * b, y + l - 2 * l * u / FULL];
   const line = (from, to, width, ink) => { g.beginPath(); g.moveTo(...at(from)); g.lineTo(...at(to)); g.lineWidth = width; g.strokeStyle = ink; g.stroke(); };
@@ -347,7 +462,7 @@ export function draw(strokes, shake, plate, stadiumInfo = null) {
   if (key !== seen) { const f = ground(cam); lines = [new Path2D(f.thin), new Path2D(f.bags)]; seen = key; }
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = PAPER; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(k, 0, 0, k, Math.sin(shake * 60) * shake * 40 * k, Math.cos(shake * 47) * shake * 30 * k); g.lineCap = g.lineJoin = 'round';
-  if (!cam.reverse) stadium(stadiumInfo);
+  if (cam.reverse) homeGrandstand(stadiumInfo); else stadium(stadiumInfo);
   g.globalAlpha = .4; g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(lines[0]); g.globalAlpha = 1; g.fillStyle = WHITE; g.fill(lines[1]); g.stroke(lines[1]);
   if (plate) board(plate);
   for (const s of strokes) {
