@@ -469,7 +469,7 @@ export function draw(strokes, shake, plate, stadiumInfo = null) {
     if (!s.opacity) continue;
     const p = new Path2D(s.d), ball = s.id === 'ball'; g.globalAlpha = s.opacity; g.setLineDash(s.id.startsWith('trail') ? [1, 11] : []);
     if (s.body || ball) { g.strokeStyle = ball ? INK : PAPER; g.lineWidth = s.width + (ball ? 7 : 9); g.stroke(p); }
-    g.strokeStyle = colour(s.id); g.lineWidth = s.width; g.stroke(p);
+    g.strokeStyle = s.tint || colour(s.id); g.lineWidth = s.width; g.stroke(p);
   }
   // Render fireworks & walk-off confetti particles
   if (particles.length) {

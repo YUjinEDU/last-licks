@@ -113,14 +113,14 @@ export class Scene {
   /** The ball rests with a player from t on. */
   hold(t, player) { put(this.ball, { t0: t, held: player }); }
   /** The ball flies from wherever it is to a player's hand or a spot on the ground. arc in feet; bounces for a ground ball; bend: pixels off its way until it breaks. */
-  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend } = {}) {
+  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend, wobble = false, curveExp = 3.5, tint = null } = {}) {
     const last = current(this.ball, t0), from = last.held ?? last.to, spot = end => end instanceof Player ? end.at(t1).spot : end;
     const [a, b] = [spot(from), spot(to)];
     if (!leaves && arc > 4) for (let u = 0.3; u < 0.95; u += 0.1) {                 // a high fly stays in the picture
       const [, y, scale] = project(this.cam, [mix(a[0], b[0], u), mix(a[1], b[1], u)]);
       arc = Math.min(arc, Math.max(4, (y - 75) / scale / (4 * u * (1 - u))));
     }
-    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend });
+    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend, wobble, curveExp, tint });
     if (to instanceof Player) put(this.ball, { t0: t1, held: to });
   }
   mark(t, kind, spot, lift = 0) { this.marks.push({ t, kind, spot, lift, beside: this.marks.filter(m => m.kind === kind && far(m.spot, spot) < 12).length }); }
@@ -159,8 +159,16 @@ export class Scene {
       const h = (u ** 0.85) * f.bounces;
       up = mix(up, 3 * s + Math.abs(Math.cos(h * Math.PI)) * 11 * s * (1 - 0.6 * u), clamp(u * 8) * clamp((1 - u) * 8));
     }
-    const off = u - u ** 6, [bx, by] = f.bend ?? [0, 0];            // a breaking ball: on the way to another place at first
-    return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + bx * off, gy - up - by * off], ground, flying: u < 1 };
+    // Realistic Magnus breaking-ball physics: smooth curve (u - u^p) instead of abrupt snap, plus optional knuckleball flutter.
+    const p = f.curveExp ?? 3.5;
+    const off = u - u ** p, [bx, by] = f.bend ?? [0, 0];
+    let wx = 0, wy = 0;
+    if (f.wobble) {
+      const env = Math.sin(u * Math.PI);
+      wx = Math.sin(u * Math.PI * 3.5) * 18 * env;
+      wy = Math.cos(u * Math.PI * 2.5) * 14 * env;
+    }
+    return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + bx * off + wx, gy - up - by * off - wy], ground, flying: u < 1 };
   }
 
   /**
@@ -188,8 +196,8 @@ export class Scene {
     const [bx, by] = ball.xy, bodySize = sizeAt(cam, ball.ground);
 
     for (const [i, f] of this.ball.filter(f => f.trail && f.t1).entries()) {
-      const pts = Array.from({ length: 11 }, (_, k) => this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 10 * 0.999, Math.max(f.t0, t))).xy);
-      out.push({ id: 'trail' + i, d: 'M' + pts.map(p => p.map(n).join(' ')).join('L'), width: 4.5, opacity: t >= f.t0 ? 0.8 : 0 });
+      const pts = Array.from({ length: 14 }, (_, k) => this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 13 * 0.999, Math.max(f.t0, t))).xy);
+      out.push({ id: 'trail' + i, tint: f.tint, d: 'M' + pts.map(p => p.map(n).join(' ')).join('L'), width: f.tint ? 6 : 4.5, opacity: t >= f.t0 ? (f.tint ? 0.85 : 0.65) : 0 });
     }
     const drawn = FAR_TO_NEAR.filter(id => this.players[id]).map(id => [id, this.players[id], this.players[id].drawn(t, ball.xy)]);
     for (const [id, p, d] of drawn) {

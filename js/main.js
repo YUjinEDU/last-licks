@@ -195,7 +195,18 @@ function windUp(t) {
 }
 function fly(leaves) {
   const c = scene.players[2], home = cross + thrown.travel * .3, { to, high } = over(thrown); ready(scene, cross - .5, cross - .1);
-  scene.fly(leaves, cross, to, { trail: false, high, arc: 1, bend: apart(thrown, bot.seems(thrown)) }); scene.fly(cross, home, c, { trail: false }); take(scene, c, home, SPOTS[1]);
+  const spec = bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast;
+  const tint = thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : null;
+  scene.fly(leaves, cross, to, {
+    trail: true,
+    high,
+    arc: spec.arc ?? 1,
+    bend: apart(thrown, bot.seems(thrown)),
+    curveExp: thrown.magic ? 4.8 : (spec.exp ?? 3.5),
+    wobble: !!spec.wobble,
+    tint,
+  });
+  scene.fly(cross, home, c, { trail: false }); take(scene, c, home, SPOTS[1]);
 }
 function hold(s) {
   mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3));
