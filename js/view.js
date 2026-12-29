@@ -82,28 +82,40 @@ export const batAt = (px, py) => reached(spot(px, py)), moved = (bat, px, py) =>
 
 const colour = (id) => id === 'ball' ? WHITE : id.startsWith('markX') ? RED : id.startsWith('bat') && inks.batStick ? inks.batStick : /^(bodyB|bodyr|bat)/.test(id) ? inks.bat : inks.field;
 
-// Deterministic crowd seats along the outfield bleachers (left, center, right sections).
+// Sparse, tasteful seated spectators (head + shoulder silhouette) so bleachers feel lively without clutter.
 const FENCE_R = (a) => 330 + 62 * Math.cos(2 * a);
 const CROWD = (() => {
   const list = [];
   let s = 1337;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let row = 0; row < 4; row++) {
-    const count = 24 + row * 4;
+  for (let row = 0; row < 3; row++) {
+    const count = 16 + row * 2;
     for (let i = 0; i < count; i++) {
-      const deg = -44 + (88 * (i + 0.5)) / count;
-      if (Math.abs(deg) < 11 && row >= 2) continue; // space behind center-field scoreboard
+      if (rnd() < 0.34) continue; // natural empty seats for airy look
+      const deg = -43 + (86 * (i + 0.5)) / count + (rnd() - 0.5) * 1.4;
+      if (Math.abs(deg) < 12) continue; // keep center clean below scoreboard
       list.push({
         deg,
         row,
         phase: rnd() * 6.28,
-        tone: Math.floor(rnd() * 4),
-        size: 0.85 + rnd() * 0.3,
+        tone: Math.floor(rnd() * 5),
+        size: 0.85 + rnd() * 0.25,
       });
     }
   }
   return list;
 })();
+
+function drawSpectator(px, py, rad, color) {
+  // Soft mini head + shoulders silhouette (minimalist editorial illustration style)
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(px, py + rad * 1.15, rad * 1.05, Math.PI, 0);
+  g.fill();
+  g.beginPath();
+  g.arc(px, py, rad * 0.62, 0, Math.PI * 2);
+  g.fill();
+}
 
 /** Draw outfield wall, foul poles, tiered bleachers, cheering crowd, and center-field scoreboard. */
 function stadium(info) {
@@ -167,27 +179,21 @@ function stadium(info) {
     g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
   }
 
-  // 3. Cheering spectators in the bleachers
+  // 3. Minimalist cheering spectators in the bleachers
   const t = info?.time ?? 0;
   const cheer = info?.cheer ?? 0;
   const calm = info?.calm ?? false;
-  const palette = [inks.field, inks.bat, OFF, WHITE];
-  g.globalAlpha = 0.85;
+  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
+  g.globalAlpha = 0.62;
   for (const c of CROWD) {
     const a = c.deg * Math.PI / 180;
-    const r = FENCE_R(a) + 18 + c.row * 19;
+    const r = FENCE_R(a) + 20 + c.row * 22;
     const hop = calm ? 0 : cheer > 0
-      ? Math.abs(Math.sin(t * 11 + c.phase)) * (4 + 7 * cheer)
-      : Math.sin(t * 1.8 + c.phase) * 0.7;
-    const [px, py, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 11 + c.row * 9 + hop);
-    const rad = Math.max(2.2, 4.4 * s * c.size);
-    g.fillStyle = palette[c.tone];
-    g.beginPath();
-    g.arc(px, py, rad, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = INK;
-    g.lineWidth = Math.max(0.8, 1.2 * s);
-    g.stroke();
+      ? Math.abs(Math.sin(t * 11 + c.phase)) * (3 + 6 * cheer)
+      : Math.sin(t * 1.6 + c.phase) * 0.5;
+    const [px, py, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 11 + c.row * 10 + hop);
+    const rad = Math.max(2, Math.min(6.5, 2.5 * s * c.size));
+    drawSpectator(px, py, rad, palette[c.tone]);
   }
 
   // 4. Classic Center-Field Scoreboard (전광판)
@@ -307,22 +313,37 @@ function homeGrandstand(info) {
   g.globalAlpha = 0.72; g.strokeStyle = OFF; g.lineWidth = 2.4;
   g.beginPath(); wallTop.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
 
-  // 3. Cheering grandstand spectators
+  // 3. Minimalist cheering grandstand spectators (small, airy silhouettes)
   const t = info?.time ?? 0, cheer = info?.cheer ?? 0, calm = info?.calm ?? false;
-  const palette = [inks.field, inks.bat, OFF, WHITE];
-  g.globalAlpha = 0.85;
+  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
+  // Subtle stadium aisle dividers
+  g.globalAlpha = 0.16; g.strokeStyle = INK; g.lineWidth = 2;
+  for (const ax of [-75, -35, 35, 75]) {
+    const [x0, y0] = projUp(ax, -36 - Math.abs(ax) * 0.18, 0);
+    const [x1, y1] = projUp(ax, -106 - Math.abs(ax) * 0.18, 56);
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+  g.globalAlpha = 0.62;
   for (const c of CROWD) {
     const x = (c.deg / 44) * 115;
-    if (Math.abs(x) < 26 && c.row >= 2) continue; // clear behind upper scoreboard
-    const y = -44 - c.row * 14 - Math.abs(x) * 0.16;
+    if (Math.abs(x) < 28) continue; // keep center behind strike zone & scoreboard super clean
+    const y = -46 - c.row * 18 - Math.abs(x) * 0.16;
     const hop = calm ? 0 : cheer > 0
-      ? Math.abs(Math.sin(t * 11 + c.phase)) * (3 + 6 * cheer)
-      : Math.sin(t * 1.8 + c.phase) * 0.6;
-    const [px, py, s] = projUp(x, y, 12 + c.row * 10 + hop);
-    const rad = Math.max(2.5, 4.0 * s * c.size);
-    g.fillStyle = palette[c.tone];
-    g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = INK; g.lineWidth = Math.max(0.8, 1.1 * s); g.stroke();
+      ? Math.abs(Math.sin(t * 11 + c.phase)) * (2.5 + 5 * cheer)
+      : Math.sin(t * 1.6 + c.phase) * 0.4;
+    const [px, py, s] = projUp(x, y, 12 + c.row * 13 + hop);
+    const rad = Math.max(2.5, Math.min(7.5, 1.45 * s * c.size));
+    drawSpectator(px, py, rad, palette[c.tone]);
+  }
+  // Cute fluttering ballpark pennants along the top rail
+  g.globalAlpha = 0.78;
+  for (const [idx, fx] of [-92, -62, 62, 92].entries()) {
+    const [px, py, s] = projUp(fx, -106 - Math.abs(fx) * 0.18, 56);
+    const h = Math.max(12, 5.5 * s), wave = calm ? 0 : Math.sin(t * 4 + idx) * 2.5;
+    g.strokeStyle = INK; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px, py - h); g.stroke();
+    g.fillStyle = idx % 2 === 0 ? RED : OFF;
+    g.beginPath(); g.moveTo(px, py - h); g.lineTo(px + h * 0.75, py - h * 0.75 + wave); g.lineTo(px, py - h * 0.5); g.closePath(); g.fill();
   }
 
   // 4. Backstop protective net (subtle vertical wires behind home plate)
