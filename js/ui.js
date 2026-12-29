@@ -1,0 +1,490 @@
+// Modular overlay UI for Records, Skills/Cosmetics, Online PvP Lobby, Leaderboard, and Account.
+import { W } from './lang.js';
+import * as net from './net.js';
+import * as pvpClient from './pvpClient.js';
+import { START_MMR, tierFor } from './rank.js';
+import { battingAvg } from './records.js';
+import { COSMETICS, SKILLS } from './skills.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function createPanel({ getRecords, setRecords, onAuthChange }) {
+  const panel = $('panel');
+  const titleEl = $('panel-title');
+  const bodyEl = $('panel-body');
+  let rankMode = 'ranked';
+  let rankPeriod = 'season';
+  let pvpWaiting = null; // null | { kind: 'queue' } | { kind: 'room', code }
+
+  const close = () => { panel.hidden = true; };
+  $('panel-close').onclick = () => {
+    if (pvpWaiting?.kind === 'queue') pvpClient.sendPvp({ type: 'queue_leave' });
+    if (pvpWaiting?.kind === 'room') pvpClient.sendPvp({ type: 'room_leave' });
+    pvpWaiting = null;
+    close();
+  };
+
+  pvpClient.onPvpMessage((msg) => {
+    if (msg.type === 'room_created') {
+      pvpWaiting = { kind: 'room', code: msg.code };
+      if (!panel.hidden) showPvp();
+    } else if (msg.type === 'queue_joined') {
+      pvpWaiting = { kind: 'queue' };
+      if (!panel.hidden) showPvp();
+    } else if (msg.type === 'room_left' || msg.type === 'queue_left' || msg.type === 'match_start' || msg.type === 'ws_closed') {
+      pvpWaiting = null;
+      if (msg.type === 'match_start') close();
+    }
+  });
+
+  function open(title, renderFn) {
+    titleEl.textContent = title;
+    bodyEl.replaceChildren();
+    renderFn(bodyEl);
+    panel.hidden = false;
+  }
+
+  function showStats() {
+    const rec = getRecords();
+    open(W.statsTitle, (root) => {
+      const grid = document.createElement('div');
+      grid.className = 'stat-grid';
+      const items = [
+        [W.statPoints, W.points(rec.points)],
+        [W.statGames, String(rec.games)],
+        [W.statWinLoss, `${rec.wins} / ${rec.losses}`],
+        [W.statAvg, battingAvg(rec)],
+        [W.statHR, String(rec.homers)],
+        [W.statK, String(rec.strikeouts)],
+        [W.statBB, String(rec.walks)],
+        [W.bats, W.batBest(rec.batBest)],
+        [W.pitches, W.pitchBest(rec.pitchBest)],
+      ];
+      for (const [label, val] of items) {
+        const cell = document.createElement('div');
+        cell.className = 'stat-cell';
+        const sm = document.createElement('small');
+        sm.textContent = label;
+        const b = document.createElement('b');
+        b.textContent = val;
+        cell.append(sm, b);
+        grid.append(cell);
+      }
+      root.append(grid);
+    });
+  }
+
+  function showSkills() {
+    const rec = getRecords();
+    const persist = (next) => {
+      setRecords(next);
+      net.syncRecords(next).catch(() => {});
+      showSkills();
+    };
+    open(W.skillsTitle, (root) => {
+      const renderRole = (role, heading) => {
+        const h = document.createElement('p');
+        h.className = 'section-h';
+        h.textContent = heading;
+        const grid = document.createElement('div');
+        grid.className = 'skill-grid';
+        for (const sk of Object.values(SKILLS).filter((s) => s.role === role)) {
+          const unlocked = rec.unlockedSkills.includes(sk.id);
+          const active = rec.loadout[role] === sk.id;
+          const card = document.createElement('div');
+          card.className = 'skill-card' + (active ? ' active' : '');
+          const thumb = document.createElement('div');
+          thumb.className = 'skill-thumb';
+          thumb.style.background = sk.bg;
+          thumb.innerHTML = sk.svg;
+          const body = document.createElement('div');
+          body.className = 'skill-body';
+          const b = document.createElement('b');
+          b.textContent = W.skillName[sk.id];
+          const sm = document.createElement('small');
+          sm.textContent = W.skillDesc[sk.id];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          if (active) {
+            btn.className = 'on';
+            btn.textContent = W.equipped;
+            btn.disabled = true;
+          } else if (unlocked) {
+            btn.textContent = W.equip;
+            btn.onclick = () => persist({ ...rec, loadout: { ...rec.loadout, [role]: sk.id }, updatedAt: Date.now() });
+          } else {
+            btn.textContent = W.unlock(sk.cost);
+            btn.disabled = rec.points < sk.cost;
+            btn.onclick = () => {
+              if (rec.points < sk.cost) return;
+              persist({
+                ...rec,
+                points: rec.points - sk.cost,
+                unlockedSkills: [...rec.unlockedSkills, sk.id],
+                loadout: { ...rec.loadout, [role]: sk.id },
+                updatedAt: Date.now(),
+              });
+            };
+          }
+          body.append(b, sm, btn);
+          card.append(thumb, body);
+          grid.append(card);
+        }
+        root.append(h, grid);
+      };
+
+      renderRole('bat', W.batSkills);
+      renderRole('pitch', W.pitchSkills);
+
+      const ch = document.createElement('p');
+      ch.className = 'section-h';
+      ch.textContent = W.cosmeticsTitle;
+      const row = document.createElement('div');
+      row.className = 'swatch-row';
+      for (const c of Object.values(COSMETICS)) {
+        const unlocked = rec.unlockedCosmetics.includes(c.id);
+        const active = rec.batTheme === c.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch' + (active ? ' active' : '');
+        const dot = document.createElement('i');
+        dot.style.background = c.color || '#bf241b';
+        btn.append(dot, document.createTextNode(unlocked ? W.cosmeticName[c.id] : `${W.cosmeticName[c.id]} (${c.cost}P)`));
+        btn.disabled = !unlocked && rec.points < c.cost;
+        btn.onclick = () => {
+          if (unlocked) {
+            persist({ ...rec, batTheme: c.id, updatedAt: Date.now() });
+          } else if (rec.points >= c.cost) {
+            persist({
+              ...rec,
+              points: rec.points - c.cost,
+              unlockedCosmetics: [...rec.unlockedCosmetics, c.id],
+              batTheme: c.id,
+              updatedAt: Date.now(),
+            });
+          }
+        };
+        row.append(btn);
+      }
+      const note = document.createElement('p');
+      note.className = 'fair-note';
+      note.textContent = W.fairNote;
+      root.append(ch, row, note);
+    });
+  }
+
+  function showPvp() {
+    const st = net.getState();
+    const rec = getRecords();
+    const mmr = rec.ranked?.mmr ?? START_MMR;
+    const tier = tierFor(mmr);
+
+    open(W.pvpTitle, (root) => {
+      if (!st.online) {
+        const p = document.createElement('p');
+        p.className = 'panel-msg';
+        p.textContent = W.rankOffline;
+        root.append(p);
+        return;
+      }
+
+      const box = document.createElement('div');
+      box.className = 'pvp-box';
+      const errEl = document.createElement('p');
+      errEl.className = 'auth-err';
+
+      // Tier badge summary
+      const tierLine = document.createElement('p');
+      const pill = document.createElement('span');
+      pill.className = 'tier-pill';
+      pill.style.background = tier.color;
+      pill.textContent = W.tierName[tier.id];
+      tierLine.append(pill, document.createTextNode(`${mmr} MMR · ${rec.ranked?.wins ?? 0}W ${rec.ranked?.losses ?? 0}L`));
+      box.append(tierLine);
+
+      if (pvpWaiting) {
+        const msg = document.createElement('p');
+        msg.className = 'panel-msg';
+        msg.textContent = pvpWaiting.kind === 'room' ? W.roomWaiting(pvpWaiting.code) : W.queueWaiting;
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'pvp-cta';
+        cancel.textContent = W.cancelWait;
+        cancel.onclick = () => {
+          pvpClient.sendPvp({ type: pvpWaiting.kind === 'room' ? 'room_leave' : 'queue_leave' });
+          pvpWaiting = null;
+          showPvp();
+        };
+        box.append(msg, cancel);
+        root.append(box);
+        return;
+      }
+
+      const ensureConnected = async () => {
+        if (!net.getState().signedIn) {
+          errEl.textContent = W.pvpNeedLogin;
+          return false;
+        }
+        await net.syncRecords(getRecords()).catch(() => {});
+        await pvpClient.connectPvp();
+        return true;
+      };
+
+      const rankedBtn = document.createElement('button');
+      rankedBtn.type = 'button';
+      rankedBtn.className = 'pvp-cta';
+      rankedBtn.innerHTML = `${W.rankedBtn}<small>${W.rankedDesc}</small>`;
+      rankedBtn.onclick = async () => {
+        errEl.textContent = '';
+        try {
+          if (!(await ensureConnected())) return;
+          pvpClient.sendPvp({ type: 'queue_join' });
+        } catch {
+          errEl.textContent = W.rankOffline;
+        }
+      };
+
+      const fh = document.createElement('p');
+      fh.className = 'section-h';
+      fh.textContent = W.friendlyTitle;
+
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'pvp-cta';
+      createBtn.style.background = 'var(--ink)';
+      createBtn.textContent = W.createRoom;
+      createBtn.onclick = async () => {
+        errEl.textContent = '';
+        try {
+          if (!(await ensureConnected())) return;
+          pvpClient.sendPvp({ type: 'room_create' });
+        } catch {
+          errEl.textContent = W.rankOffline;
+        }
+      };
+
+      const joinRow = document.createElement('div');
+      joinRow.className = 'pvp-row';
+      const codeInput = document.createElement('input');
+      codeInput.maxLength = 6;
+      codeInput.placeholder = W.roomCodePh;
+      const joinBtn = document.createElement('button');
+      joinBtn.type = 'button';
+      joinBtn.textContent = W.joinRoom;
+      joinBtn.onclick = async () => {
+        errEl.textContent = '';
+        const code = codeInput.value.trim().toUpperCase();
+        if (code.length < 4) { errEl.textContent = W.pvpRoomErr; return; }
+        try {
+          if (!(await ensureConnected())) return;
+          pvpClient.sendPvp({ type: 'room_join', code });
+        } catch {
+          errEl.textContent = W.rankOffline;
+        }
+      };
+      joinRow.append(codeInput, joinBtn);
+
+      box.append(rankedBtn, fh, createBtn, joinRow, errEl);
+      root.append(box);
+    });
+  }
+
+  function showLeaderboard() {
+    open(W.rankTitle, (root) => {
+      const modeBar = document.createElement('div');
+      modeBar.className = 'seg';
+      for (const [m, label] of [['ranked', W.rankedTab], ['bat', W.bats], ['pitch', W.pitches]]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.ariaPressed = String(rankMode === m);
+        btn.onclick = () => {
+          rankMode = m;
+          rankPeriod = m === 'ranked' ? 'season' : 'week';
+          showLeaderboard();
+        };
+        modeBar.append(btn);
+      }
+
+      root.append(modeBar);
+
+      if (rankMode !== 'ranked') {
+        const periodBar = document.createElement('div');
+        periodBar.className = 'seg';
+        for (const [p, label] of [['week', W.week], ['all', W.allTime]]) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = label;
+          btn.ariaPressed = String(rankPeriod === p);
+          btn.onclick = () => { rankPeriod = p; showLeaderboard(); };
+          periodBar.append(btn);
+        }
+        root.append(periodBar);
+      }
+
+      const container = document.createElement('div');
+      root.append(container);
+
+      const st = net.getState();
+      if (!st.online) {
+        const p = document.createElement('p');
+        p.className = 'panel-msg';
+        p.textContent = W.rankOffline;
+        container.append(p);
+        return;
+      }
+
+      const loading = document.createElement('p');
+      loading.className = 'panel-msg';
+      loading.textContent = '…';
+      container.append(loading);
+
+      net.getLeaderboard(rankMode, rankPeriod).then((data) => {
+        container.replaceChildren();
+        if (!data.entries?.length) {
+          const p = document.createElement('p');
+          p.className = 'panel-msg';
+          p.textContent = W.rankEmpty;
+          container.append(p);
+          return;
+        }
+        const ol = document.createElement('ol');
+        ol.className = 'rank-list';
+        for (const e of data.entries) {
+          const li = document.createElement('li');
+          const rk = document.createElement('span');
+          rk.className = 'rk';
+          rk.textContent = `#${e.rank}`;
+          const nm = document.createElement('span');
+          nm.className = 'nm';
+          if (rankMode === 'ranked') {
+            const t = tierFor(e.mmr);
+            const pill = document.createElement('span');
+            pill.className = 'tier-pill';
+            pill.style.background = t.color;
+            pill.textContent = W.tierName[t.id];
+            nm.append(pill, document.createTextNode(e.nickname));
+          } else {
+            nm.textContent = e.nickname;
+          }
+          const sc = document.createElement('span');
+          sc.className = 'sc';
+          sc.textContent = rankMode === 'ranked'
+            ? `${e.mmr} (${e.wins}W ${e.losses}L)`
+            : rankMode === 'bat'
+              ? W.score(e.score)
+              : `${e.score} (${W.pitchesShort(e.pitches)})`;
+          li.append(rk, nm, sc);
+          ol.append(li);
+        }
+        container.append(ol);
+      }).catch(() => {
+        container.replaceChildren();
+        const p = document.createElement('p');
+        p.className = 'panel-msg';
+        p.textContent = W.rankOffline;
+        container.append(p);
+      });
+    });
+  }
+
+  function showAccount() {
+    const st = net.getState();
+    open(W.accountTitle, (root) => {
+      if (!st.online) {
+        const p = document.createElement('p');
+        p.className = 'panel-msg';
+        p.textContent = W.rankOffline;
+        root.append(p);
+        return;
+      }
+
+      const form = document.createElement('div');
+      form.className = 'auth-form';
+      const errEl = document.createElement('p');
+      errEl.className = 'auth-err';
+
+      if (!st.signedIn) {
+        const nickLabel = document.createElement('label');
+        nickLabel.textContent = W.nicknameLabel;
+        const nickInput = document.createElement('input');
+        nickInput.maxLength = 16;
+        nickInput.placeholder = 'Player';
+
+        const actions = document.createElement('div');
+        actions.className = 'auth-actions';
+        const loginBtn = document.createElement('button');
+        loginBtn.type = 'button';
+        loginBtn.className = 'primary';
+        loginBtn.textContent = st.authMode === 'firebase' ? W.signInGoogle : W.signInDev;
+        loginBtn.onclick = async () => {
+          errEl.textContent = '';
+          try {
+            await net.signIn({ nickname: nickInput.value.trim() });
+            const synced = await net.syncRecords(getRecords());
+            if (synced) setRecords(synced);
+            onAuthChange?.();
+            showAccount();
+          } catch (e) {
+            errEl.textContent = e.message?.includes('nickname') ? W.nickError : W.rankOffline;
+          }
+        };
+        actions.append(loginBtn);
+        if (st.authMode === 'dev') form.append(nickLabel, nickInput);
+        form.append(actions, errEl);
+        root.append(form);
+        return;
+      }
+
+      const nickLabel = document.createElement('label');
+      nickLabel.textContent = W.nicknameLabel;
+      const nickInput = document.createElement('input');
+      nickInput.maxLength = 16;
+      nickInput.value = st.user?.nickname || '';
+
+      const actions = document.createElement('div');
+      actions.className = 'auth-actions';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'primary';
+      saveBtn.textContent = W.saveBtn;
+      saveBtn.onclick = async () => {
+        errEl.textContent = '';
+        try {
+          await net.updateNickname(nickInput.value.trim());
+          onAuthChange?.();
+          close();
+        } catch {
+          errEl.textContent = W.nickError;
+        }
+      };
+
+      const outBtn = document.createElement('button');
+      outBtn.type = 'button';
+      outBtn.textContent = W.signOutBtn;
+      outBtn.onclick = async () => {
+        await net.signOut();
+        onAuthChange?.();
+        close();
+      };
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger';
+      delBtn.textContent = W.deleteBtn;
+      delBtn.onclick = async () => {
+        if (!confirm(W.deleteConfirm)) return;
+        await net.deleteAccount();
+        onAuthChange?.();
+        close();
+      };
+
+      actions.append(saveBtn, outBtn, delBtn);
+      form.append(nickLabel, nickInput, actions, errEl);
+      root.append(form);
+    });
+  }
+
+  return { showStats, showSkills, showPvp, showLeaderboard, showAccount, close, isOpen: () => !panel.hidden };
+}
