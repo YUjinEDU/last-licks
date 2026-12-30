@@ -33,12 +33,13 @@ jobs:
           npm --prefix mobile run sync
 
       - name: Decode release keystore (if configured in GitHub Secrets)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 --decode > mobile/android/release.keystore
-          echo "ANDROID_KEYSTORE_PATH=$PWD/mobile/android/release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > mobile/android/release.keystore
+            echo "ANDROID_KEYSTORE_PATH=$PWD/mobile/android/release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Debug APK & Release AAB
         working-directory: mobile/android
