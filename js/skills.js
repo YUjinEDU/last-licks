@@ -102,6 +102,11 @@ export const COSMETICS = {
   sakura: { id: 'sakura', cost: 180, color: '#d94c7a' },
 };
 
+export const STADIUM_THEMES = {
+  day: { id: 'day', cost: 0 },
+  night: { id: 'night', cost: 120 },
+};
+
 export const DEFAULT_LOADOUT = { bat: 'hawk', pitch: 'steel' };
 export const DEFAULT_UNLOCKED_SKILLS = ['hawk', 'steel'];
 export const DEFAULT_UNLOCKED_COSMETICS = ['default'];

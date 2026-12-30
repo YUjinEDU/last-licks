@@ -128,6 +128,16 @@ export async function initNet() {
 
 export async function signIn({ nickname } = {}) {
   if (!state.online) throw new Error('offline');
+  // Native Capacitor Android Google Sign-In bridge (avoids WebView disallowed_useragent popup block)
+  const nativeAuth = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+  if (state.authMode === 'firebase' && nativeAuth) {
+    await nativeAuth.signInWithGoogle();
+    const { token } = await nativeAuth.getIdToken();
+    state.token = token;
+    const { user } = await api('/api/me');
+    saveSession(token, user);
+    return user;
+  }
   if (state.authMode === 'firebase' && state.fbAuth) {
     const cred = await state.fbAuth.signInWithPopup(state.fbAuth.auth, state.fbGoogleProvider);
     const token = await cred.user.getIdToken();
@@ -168,9 +178,9 @@ export async function syncRecords(records) {
   return user.records;
 }
 
-export async function startChallenge(mode) {
+export async function startChallenge(mode, { daily = false } = {}) {
   if (!state.online || !state.token) return null;
-  return api('/api/challenge/start', { method: 'POST', body: { mode } });
+  return api('/api/challenge/start', { method: 'POST', body: { mode, daily } });
 }
 
 export async function submitChallenge(sessionId, inputs) {

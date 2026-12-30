@@ -4,7 +4,7 @@ import * as net from './net.js';
 import * as pvpClient from './pvpClient.js';
 import { START_MMR, tierFor } from './rank.js';
 import { DAILY_MISSIONS, TITLES, battingAvg, claimDailyMission, unlockedTitles } from './records.js';
-import { COSMETICS, SKILLS } from './skills.js';
+import { COSMETICS, SKILLS, STADIUM_THEMES } from './skills.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -218,10 +218,41 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         };
         row.append(btn);
       }
+      const sh = document.createElement('p');
+      sh.className = 'section-h';
+      sh.textContent = W.stadiumTitle;
+      const srow = document.createElement('div');
+      srow.className = 'swatch-row';
+      for (const st of Object.values(STADIUM_THEMES)) {
+        const unlocked = (rec.unlockedStadiums ?? ['day']).includes(st.id);
+        const active = (rec.stadiumTheme ?? 'day') === st.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch' + (active ? ' active' : '');
+        const dot = document.createElement('i');
+        dot.style.background = st.id === 'night' ? '#0f1c2e' : '#dbe7d2';
+        btn.append(dot, document.createTextNode(unlocked ? W.stadiumName[st.id] : `${W.stadiumName[st.id]} (${st.cost}P)`));
+        btn.disabled = !unlocked && rec.points < st.cost;
+        btn.onclick = () => {
+          if (unlocked) {
+            persist({ ...rec, stadiumTheme: st.id, updatedAt: Date.now() });
+          } else if (rec.points >= st.cost) {
+            persist({
+              ...rec,
+              points: rec.points - st.cost,
+              unlockedStadiums: [...(rec.unlockedStadiums ?? ['day']), st.id],
+              stadiumTheme: st.id,
+              updatedAt: Date.now(),
+            });
+          }
+        };
+        srow.append(btn);
+      }
+
       const note = document.createElement('p');
       note.className = 'fair-note';
       note.textContent = W.fairNote;
-      root.append(ch, row, note);
+      root.append(ch, row, sh, srow, note);
     });
   }
 
@@ -419,7 +450,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       if (rankMode !== 'ranked') {
         const periodBar = document.createElement('div');
         periodBar.className = 'seg';
-        for (const [p, label] of [['week', W.week], ['all', W.allTime]]) {
+        for (const [p, label] of [['daily', W.today], ['week', W.week], ['all', W.allTime]]) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.textContent = label;

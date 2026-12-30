@@ -28,7 +28,15 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 #book { position: fixed; left: 24px; right: 230px; bottom: 16px; font-size: 20px; font-weight: 700; }
 nav { position: fixed; right: 16px; bottom: 12px; } nav :is(button, a) { display: inline-block; min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font-size: 15px; line-height: 44px; text-decoration: underline; text-underline-offset: 4px; } #code { vertical-align: top; } #code svg { height: 44px; vertical-align: top; } .live :is(#lang, #code) { display: none; } .live nav { paint-order: stroke; -webkit-text-stroke: 5px var(--paper); }
 .away.live::after { content: attr(data-away); position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: .3em .7em; border: 6px solid var(--ink); border-radius: 22px; background: #fff; font-size: 40px; font-weight: 800; white-space: nowrap; }
-body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-btn, #pitch-bar, #speed-badge) { display: none; }
+body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-btn, #pitch-bar, #speed-badge, #emote-bar, #emote-pop) { display: none; }
+#pvp-status { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 6px 14px 8px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; font-size: 14px; font-weight: 800; white-space: nowrap; z-index: 6; min-width: 170px; text-align: center; }
+#pvp-timer { display: block; height: 5px; margin-top: 4px; border-radius: 99px; background: var(--red); width: var(--pct, 100%); transition: width .08s linear; }
+#emote-bar { position: fixed; left: 16px; top: 118px; display: flex; flex-direction: column; gap: 6px; z-index: 6; }
+#emote-bar button { width: 42px; height: 42px; border: 3px solid var(--ink); border-radius: 12px; background: rgba(255,255,255,.92); font-size: 20px; line-height: 1; padding: 0; }
+#emote-pop { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); padding: 8px 18px; border: 3.5px solid var(--ink); border-radius: 999px; background: #fff; font-size: 20px; font-weight: 800; z-index: 25; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.22); animation: pop .3s; }
+#daily { display: flex; gap: 8px; margin-top: 8px; }
+#daily button { flex: 1; min-height: 40px; border: 2.5px dashed var(--red); border-radius: 12px; background: #fff7f6; color: var(--red); font-size: 15px; font-weight: 800; }
+#daily button:hover { background: var(--red); color: #fff; }
 #cam-btn { position: fixed; right: 24px; top: 144px; min-height: 38px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 800; z-index: 6; box-shadow: 0 3px 0 var(--ink); }
 #cam-btn.on { background: var(--ink); color: #fff; }
 #speed-badge { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); padding: 5px 16px; border: 3px solid var(--ink); border-radius: 999px; background: #18352a; color: #f2c14b; font-size: 18px; font-weight: 800; z-index: 6; pointer-events: none; white-space: nowrap; }

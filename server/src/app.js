@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { applyGame, mergeRecords } from '../../js/records.js';
 import { seasonKey } from '../../js/rank.js';
 import { RULES_VERSION, verifyChallenge } from '../../js/replay.js';
-import { randomSeed } from '../../js/rng.js';
+import { dailySeed, randomSeed, utcDayKey } from '../../js/rng.js';
 import { validateNickname } from './nickname.js';
 import { weekKey } from './store.js';
 
@@ -99,12 +99,12 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
         const rawPeriod = searchParams.get('period') || (mode === 'ranked' ? 'season' : 'week');
         const period = mode === 'ranked'
           ? (rawPeriod === 'season' ? seasonKey() : rawPeriod)
-          : (rawPeriod === 'all' ? 'all' : rawPeriod === 'week' ? weekKey() : rawPeriod);
+          : (rawPeriod === 'all' ? 'all' : rawPeriod === 'daily' ? `daily:${utcDayKey()}` : rawPeriod === 'week' ? weekKey() : rawPeriod);
         const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 50));
         const entries = await store.getLeaderboard({ mode, period, limit });
         return sendJson(res, 200, {
           mode,
-          period: mode === 'ranked' ? 'season' : (rawPeriod === 'all' ? 'all' : 'week'),
+          period: mode === 'ranked' ? 'season' : (['all', 'daily'].includes(rawPeriod) ? rawPeriod : 'week'),
           periodKey: period,
           rulesVersion: RULES_VERSION,
           entries,
@@ -154,11 +154,15 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
         if (body.mode !== 'bat' && body.mode !== 'pitch') {
           return sendJson(res, 400, { error: 'invalid_mode' }, corsOrigin);
         }
+        const daily = !!body.daily;
+        const day = daily ? utcDayKey() : null;
         const session = {
           sessionId: crypto.randomUUID(),
           uid: identity.uid,
           mode: body.mode,
-          seed: randomSeed(),
+          daily,
+          day,
+          seed: daily ? dailySeed(body.mode, day) : randomSeed(),
           rulesVersion: RULES_VERSION,
           issuedAt: Date.now(),
         };
@@ -166,6 +170,8 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
         return sendJson(res, 200, {
           sessionId: session.sessionId,
           mode: session.mode,
+          daily: session.daily,
+          day: session.day,
           seed: session.seed,
           rulesVersion: session.rulesVersion,
           issuedAt: session.issuedAt,
@@ -217,6 +223,9 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
           };
           const w = await store.recordScore({ mode: session.mode, period: weekKey(), entry });
           const a = await store.recordScore({ mode: session.mode, period: 'all', entry });
+          if (session.daily && session.day) {
+            await store.recordScore({ mode: session.mode, period: `daily:${session.day}`, entry });
+          }
           ranked = true;
           improved = { week: w.improved, all: a.improved };
         }

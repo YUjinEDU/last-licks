@@ -6,12 +6,13 @@ import { W as WORDS } from './lang.js';
 import { PATH, place } from './rules.js';
 const PAPER = '#dbe7d2', WHITE = '#fff'; export const INK = '#16233f', RED = '#bf241b', BLUE = '#1f5bb5', OFF = '#f2c14b';
 const g = document.getElementById('field').getContext('2d'), mix = (a, b, u) => a + (b - a) * u, HOME = structuredClone(SPOTS[8]), PLATE = [1, 1.6];
-export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED, batStick: null }; let near, mound, wide, lines, seen, nearZone, moundZone, tall, pitcherCam = false;
+export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED, batStick: null }; let near, mound, wide, lines, seen, nearZone, moundZone, tall, pitcherCam = false, nightMode = false;
 const particles = [];
 const curZone = () => (pitcherCam ? moundZone : nearZone);
 const curNear = () => (pitcherCam ? mound : near);
 
 export function setPitcherCam(on) { pitcherCam = !!on; seen = ''; }
+export function setNightMode(on) { nightMode = !!on; }
 export function spawnCelebration(kind = 'homer') {
   const W = cam.w || 1200, H = cam.h || 800;
   const colors = ['#f2c14b', '#bf241b', '#38bdf8', '#22c55e', '#f472b6', '#ffffff'];
@@ -133,12 +134,29 @@ function stadium(info) {
   botArc.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
   for (let i = topArc.length - 1; i >= 0; i--) g.lineTo(topArc[i][0], topArc[i][1]);
   g.closePath();
-  g.fillStyle = '#c8d8be';
+  g.fillStyle = nightMode ? '#142338' : '#c8d8be';
   g.fill();
-  g.strokeStyle = INK;
+  g.strokeStyle = nightMode ? '#5b7aa1' : INK;
   g.globalAlpha = 0.32;
   g.lineWidth = 2;
   g.stroke();
+
+  // Night Game stadium floodlight towers
+  if (nightMode) {
+    for (const deg of [-38, -18, 18, 38]) {
+      const a = deg * Math.PI / 180, r = FENCE_R(a) + 86;
+      const [x0, y0] = projUp(Math.sin(a) * r, Math.cos(a) * r, 44);
+      const [x1, y1, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 86);
+      g.globalAlpha = 0.8; g.strokeStyle = '#64748b'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      const gr = g.createRadialGradient(x1, y1, 2, x1, y1, Math.max(26, 36 * s));
+      gr.addColorStop(0, 'rgba(255,250,210,0.95)');
+      gr.addColorStop(0.35, 'rgba(255,244,180,0.35)');
+      gr.addColorStop(1, 'rgba(255,244,180,0)');
+      g.globalAlpha = 1; g.fillStyle = gr;
+      g.beginPath(); g.arc(x1, y1, Math.max(26, 36 * s), 0, Math.PI * 2); g.fill();
+    }
+  }
 
   // Bleacher bench rows
   for (let row = 0; row < 4; row++) {
@@ -291,9 +309,9 @@ function homeGrandstand(info) {
   bot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
   for (let i = top.length - 1; i >= 0; i--) g.lineTo(top[i][0], top[i][1]);
   g.closePath();
-  g.fillStyle = '#c8d8be';
+  g.fillStyle = nightMode ? '#142338' : '#c8d8be';
   g.fill();
-  g.strokeStyle = INK; g.globalAlpha = 0.28; g.lineWidth = 2; g.stroke();
+  g.strokeStyle = nightMode ? '#5b7aa1' : INK; g.globalAlpha = 0.28; g.lineWidth = 2; g.stroke();
 
   // Bench rows
   for (let r = 0; r < 5; r++) {
@@ -481,10 +499,20 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
 export function draw(strokes, shake, plate, stadiumInfo = null) {
   const k = g.canvas.width / cam.w, key = Object.values(cam).join();
   if (key !== seen) { const f = ground(cam); lines = [new Path2D(f.thin), new Path2D(f.bags)]; seen = key; }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = PAPER; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (nightMode) {
+    const bg = g.createLinearGradient(0, 0, 0, g.canvas.height);
+    bg.addColorStop(0, '#0d1b2a');
+    bg.addColorStop(0.45, '#172a3a');
+    bg.addColorStop(1, '#1e3a2f');
+    g.fillStyle = bg;
+  } else {
+    g.fillStyle = PAPER;
+  }
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(k, 0, 0, k, Math.sin(shake * 60) * shake * 40 * k, Math.cos(shake * 47) * shake * 30 * k); g.lineCap = g.lineJoin = 'round';
   if (cam.reverse) homeGrandstand(stadiumInfo); else stadium(stadiumInfo);
-  g.globalAlpha = .4; g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(lines[0]); g.globalAlpha = 1; g.fillStyle = WHITE; g.fill(lines[1]); g.stroke(lines[1]);
+  g.globalAlpha = nightMode ? .55 : .4; g.strokeStyle = nightMode ? '#d8f3dc' : INK; g.lineWidth = 2.5; g.stroke(lines[0]); g.globalAlpha = 1; g.fillStyle = WHITE; g.fill(lines[1]); g.stroke(lines[1]);
   if (plate) board(plate);
   for (const s of strokes) {
     if (!s.opacity) continue;

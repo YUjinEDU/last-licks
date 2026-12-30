@@ -29,3 +29,12 @@ export function randomSeed() {
   }
   return ((Math.random() * 0xFFFFFFFF) >>> 0) || 1;
 }
+
+/** Deterministic UTC date key (YYYY-MM-DD) and shared global Daily Seed for Wordle-style daily challenges. */
+export function utcDayKey(date = new Date()) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function dailySeed(mode, day = utcDayKey()) {
+  return normalizeSeed(`last-licks-daily:${mode}:${day}`);
+}

@@ -174,6 +174,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       thrown: res.thrown,
       pitcherSkill: res.pitcherSkill,
       auto: !!payload.auto,
+      turnDeadline: Date.now() + swingTimeoutMs,
+      turnDurationMs: swingTimeoutMs,
     });
     armTurnTimer(entry);
   }
@@ -186,6 +188,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
     broadcastMatch(match, 'pitch_result', {
       event: res.event,
       auto: !!payload.auto,
+      turnDeadline: match.phase === 'finished' ? null : Date.now() + pitchTimeoutMs,
+      turnDurationMs: pitchTimeoutMs,
     });
     if (match.phase === 'finished') {
       finalizeMatch(entry).catch((e) => console.error('[ws finalize]', e));
@@ -225,6 +229,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
     broadcastMatch(match, 'match_start', {
       pitchTimeoutMs,
       swingTimeoutMs,
+      turnDeadline: Date.now() + pitchTimeoutMs,
+      turnDurationMs: pitchTimeoutMs,
     });
     armTurnTimer(entry);
     return match;
@@ -370,6 +376,16 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       if (msg.type === 'pvp_swing' && client.matchId) {
         const entry = matches.get(client.matchId);
         if (entry) handleSwing(entry, uid, msg);
+        return;
+      }
+
+      if (msg.type === 'pvp_emote' && client.matchId) {
+        const entry = matches.get(client.matchId);
+        if (!entry || !['nice', 'wow', 'fire', 'gg'].includes(msg.id)) return;
+        const nowMs = Date.now();
+        if (nowMs - (client.lastEmoteAt ?? 0) < 1200) return;
+        client.lastEmoteAt = nowMs;
+        broadcastMatch(entry.match, 'pvp_emote', { fromUid: uid, id: msg.id });
         return;
       }
 

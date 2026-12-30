@@ -7,14 +7,14 @@ import { IN_A_ROW, RUNS, atLeast, sum } from './real.js';
 import * as net from './net.js';
 import * as pvpClient from './pvpClient.js';
 import { applyGame, sanitizeRecords } from './records.js';
-import { createRng, randomSeed } from './rng.js';
+import { createRng, dailySeed, randomSeed, utcDayKey } from './rng.js';
 import { HOMER, pitch, stand } from './rules.js';
 import { Scene } from './scene.js';
 import { COSMETICS, SKILLS, batHomerScale, batSizeScale, pitchCostScale, pitchGreenScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from './skills.js';
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, setPitcherCam, size, spawnCelebration } from './view.js';
+import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
@@ -22,11 +22,29 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = stru
 const buzz = (ms = 12) => { if (!calm && thumb && navigator.vibrate) try { navigator.vibrate(ms); } catch {} };
 /** Guard against Android WebView PointerEvent.timeStamp clock skew vs performance.now(). */
 const evTime = (e) => { const ts = e.timeStamp / 1000, n = now(); return Number.isFinite(ts) && Math.abs(ts - n) < 2 ? ts : n; };
-let rand = Math.random, challengeSession = null, challengeInputs = [];
+let rand = Math.random, challengeSession = null, challengeInputs = [], isDailyRun = false;
 let skillUses = { bat: 0, pitch: 0 }, skillArmed = null;
 let cheer = 0, bannerText = '', bannerUntil = 0, speedUntil = 0;
 let selectedKind = null, pitcherView = false;
-let pvp = null; // null | { state, wait: 'pitch' | 'swing' | null }
+let pvp = null, pvpDeadline = 0, pvpDuration = 15000, emoteTimer = null;
+
+const setPvpStatus = (txt, deadline = null, duration = null) => {
+  $('pvp-text').textContent = txt;
+  $('pvp-status').hidden = false;
+  if (deadline) { pvpDeadline = deadline; pvpDuration = duration || 15000; }
+};
+const EMOTE_ICON = { nice: '👍', wow: '😱', fire: '🔥', gg: '🤝' };
+function showEmote(who, id) {
+  const el = $('emote-pop');
+  el.textContent = `${who}: ${EMOTE_ICON[id] || ''} ${W.emotes[id] || ''}`;
+  el.hidden = false;
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  clearTimeout(emoteTimer);
+  emoteTimer = setTimeout(() => { el.hidden = true; }, 2200);
+}
+for (const b of $('emote-bar').children) {
+  b.onclick = () => { if (pvp) pvpClient.sendPvp({ type: 'pvp_emote', id: b.dataset.e }); };
+}
 
 const setBanner = (text, sec = 2.6, boost = 0.8) => { bannerText = text; bannerUntil = now() + sec; cheer = Math.max(cheer, boost); };
 function showSpeed(thrown) {
@@ -142,23 +160,24 @@ $('skill-btn').onclick = () => {
   updateSkillBtn(); renderPitchBar();
 };
 
-function begin(kind, team, session = null) {
+function begin(kind, team, session = null, daily = false) {
   sound.wake(); if (saved.quiet) sound.sleep();
   panel.close();
-  pvp = null; $('pvp-status').hidden = true;
-  challengeSession = session; challengeInputs = [];
+  pvp = null; $('pvp-status').hidden = true; $('emote-bar').hidden = true;
+  setNightMode(records.stadiumTheme === 'night');
+  challengeSession = session; challengeInputs = []; isDailyRun = !!daily;
   skillUses = kind === 'match' ? { bat: 1, pitch: 1 } : { bat: 0, pitch: 0 }; skillArmed = null;
-  rand = createRng(session?.seed ?? randomSeed());
+  rand = createRng(session?.seed ?? (daily ? dailySeed(kind) : randomSeed()));
   document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
   const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
-  board(); updateSkillBtn(); pause(...(kind === 'match' ? W.first(called(team)) : W[kind]));
+  board(); updateSkillBtn(); pause(...(kind === 'match' ? W.first(called(team)) : daily ? [W.dailyTag, W[kind][1]] : W[kind]));
 }
-async function startSolo(kind) {
+async function startSolo(kind, daily = false) {
   const st = net.getState();
   if (st.online && st.signedIn) {
-    try { const session = await net.startChallenge(kind); if (session?.seed) return begin(kind, undefined, session); } catch {}
+    try { const session = await net.startChallenge(kind, { daily }); if (session?.seed) return begin(kind, undefined, session, daily); } catch {}
   }
-  begin(kind);
+  begin(kind, undefined, null, daily);
 }
 function pause(title, small) {
   [inks.field, inks.bat] = g.top ? colours : [...colours].reverse(); if (g.mode === 'bat') [inks.field, inks.bat] = [INK, RED];
@@ -222,7 +241,7 @@ function release(s, h) {
     const sentSkill = !!useSkill;
     skillArmed = null; updateSkillBtn();
     pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill, kind: selectedKind });
-    pvp.wait = 'swing'; $('pvp-status').textContent = W.pvpWaitSwing; $('pvp-status').hidden = false;
+    pvp.wait = 'swing'; setPvpStatus(W.pvpWaitSwing);
     mode = 'pvp_wait'; sound.play.whiff(.5);
     return;
   }
@@ -300,6 +319,7 @@ function settle(s, t) {
     shake = t0;
     const meters = Math.round(124 + Math.random() * 24);
     setBanner(W.hrDist(meters), 3.4, 1.0);
+    sound.play.organ();
     if (!calm) spawnCelebration('homer');
   }
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
@@ -324,7 +344,7 @@ function refreshBar() {
   $('auth-btn').textContent = st.signedIn && st.user?.nickname ? `${titleTag}${st.user.nickname}` : W.loginBtn;
 }
 function menu() {
-  mode = 'menu'; g = null; setPitcherCam(false); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; document.body.classList.remove('live');
+  mode = 'menu'; g = null; setPitcherCam(false); setNightMode(records.stadiumTheme === 'night'); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; $('emote-bar').hidden = true; document.body.classList.remove('live');
   refreshBar();
   [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
   for (const b of $('tabs').children) { b.ariaPressed = b.value === league; b.firstChild.textContent = W.league[b.value]; b.lastChild.textContent = W.beaten(beaten(b.value), list(b.value).length); }
@@ -336,7 +356,8 @@ function menu() {
   const [bat, throwing] = $('solo').children; bat.lastChild.textContent = W.batBest(saved.runs); throwing.lastChild.textContent = W.pitchBest(saved.row);
 }
 for (const b of $('tabs').children) b.onclick = () => { league = b.value; menu(); };
-for (const b of $('solo').children) b.onclick = () => startSolo(b.value);
+for (const b of $('solo').children) b.onclick = () => startSolo(b.value, false);
+for (const b of $('daily').children) b.onclick = () => startSolo(b.value, true);
 
 /** Keeps a win or a record, also when the player leaves in the middle. Says whether it was a new one. */
 function keep() {
@@ -357,9 +378,9 @@ function finish() {
     put(won ? W.win : W.lose, `${called(team)} ${them} : ${me} ${W.me}`, `${called(team)}: ${team[lang === 'ko' ? 'factKo' : 'factEn']}`, g.called ? W.called : won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(called(then)) : W.again, () => then ? begin('match', then) : menu());
     net.syncRecords(records).then((synced) => { if (synced) saveRecords(synced); }).catch(() => {});
   } else {
-    const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW, endedMode = g.mode;
-    lastShareText = `⚾ ${W.title} · ${bat ? W.bats : W.pitches}\n🔥 ${bat ? W.score(r) : W.pitchTitle(r)}\nhttps://last-licks-kr-26.web.app`;
-    put(bat ? W.score(r) : W.pitchTitle(r), '', (bat ? W.batSaid : W.pitchSaid)(r, atLeast(real, r), sum(real)), record ? W.record : bat ? W.batBest(saved.runs) : W.pitchBest(saved.row), W.again, () => startSolo(endedMode));
+    const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW, endedMode = g.mode, wasDaily = isDailyRun;
+    lastShareText = `⚾ ${W.title} · ${wasDaily ? `${W.dailyTag} (${utcDayKey()}) ` : ''}${bat ? W.bats : W.pitches}\n🔥 ${bat ? W.score(r) : W.pitchTitle(r)}\nhttps://last-licks-kr-26.web.app`;
+    put(bat ? W.score(r) : W.pitchTitle(r), '', (bat ? W.batSaid : W.pitchSaid)(r, atLeast(real, r), sum(real)), record ? W.record : bat ? W.batBest(saved.runs) : W.pitchBest(saved.row), W.again, () => startSolo(endedMode, wasDaily));
     const session = challengeSession, inputs = [...challengeInputs];
     challengeSession = null; challengeInputs = [];
     if (session?.sessionId) {
@@ -433,11 +454,12 @@ function enterPvpTurn(st) {
   if (mePitching) {
     want = { x: 0, y: 0, kind: 'fast', hides: true, who: { contact: 3, power: 3 } };
     cell = { x: 0, y: 0 }; t0 = now(); mode = 'aim';
-    pvp.wait = null; $('pvp-status').textContent = `${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpYourPitch}`; $('pvp-status').hidden = false;
+    pvp.wait = null; setPvpStatus(`${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpYourPitch}`);
   } else {
     pvp.wait = 'pitch'; mode = 'pvp_wait';
-    $('pvp-status').textContent = `${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpWaitPitch}`; $('pvp-status').hidden = false;
+    setPvpStatus(`${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpWaitPitch}`);
   }
+  $('emote-bar').hidden = false;
   setPitcherCam(pitcherView && mePitching);
   updateSkillBtn(); renderPitchBar();
 }
@@ -446,7 +468,9 @@ pvpClient.onPvpMessage((msg) => {
   if (msg.type === 'match_start' || msg.type === 'match_rejoin') {
     sound.wake(); if (saved.quiet) sound.sleep();
     panel.close();
+    setNightMode(records.stadiumTheme === 'night');
     pvp = { state: msg.state, wait: null };
+    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 15000; }
     skillArmed = null; later = null; away = null;
     $('menu').hidden = $('card').hidden = true;
     document.body.classList.remove('away'); document.body.classList.add('live');
@@ -454,6 +478,7 @@ pvpClient.onPvpMessage((msg) => {
     enterPvpTurn(msg.state);
   } else if (msg.type === 'pitch_thrown' && pvp) {
     pvp.state = msg.state;
+    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 9000; }
     syncPvpGame(msg.state);
     showSpeed(msg.thrown);
     if (msg.pitcherSkill) showCutIn(msg.pitcherSkill);
@@ -465,11 +490,12 @@ pvpClient.onPvpMessage((msg) => {
       cross = RELEASE + thrown.travel; t0 = now(); mode = 'pitch';
       scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => msg.state.half.bases[b - 1])); breathe();
       windUp(RELEASE); catcher(0.15); fly(RELEASE);
-      $('pvp-status').textContent = `${msg.state.inning}${msg.state.top ? '▲' : '▼'} · ${W.pvpYourBat}`;
+      setPvpStatus(`${msg.state.inning}${msg.state.top ? '▲' : '▼'} · ${W.pvpYourBat}`);
       updateSkillBtn();
     }
   } else if (msg.type === 'pitch_result' && pvp) {
     pvp.state = msg.state;
+    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 15000; }
     const ev = msg.event;
     if (ev.batterSkill) showCutIn(ev.batterSkill);
     syncPvpGame(msg.state);
@@ -477,7 +503,7 @@ pvpClient.onPvpMessage((msg) => {
       const big = ev.ball?.type === 'homer';
       look(1); scene = direct(ev.play, 'live', over(ev.thrown)); look(eased());
       mode = 'play'; live = true; t0 = now();
-      if (big) { shake = t0; setBanner(W.hrDist(Math.round(124 + Math.random() * 24)), 3.2, 1.0); if (!calm) spawnCelebration('homer'); }
+      if (big) { shake = t0; setBanner(W.hrDist(Math.round(124 + Math.random() * 24)), 3.2, 1.0); sound.play.organ(); if (!calm) spawnCelebration('homer'); }
       ends = Math.min(ev.walk ? 1.8 : 2.3, (scene.end - CONTACT) / HASTE);
       const hit = ev.walk ? W.walk : W.hits[ev.short];
       word(hit || (ev.play.outs.length > 1 ? W.dp : W.out), '', !!hit);
@@ -486,8 +512,11 @@ pvpClient.onPvpMessage((msg) => {
       mode = 'gone'; t0 = now(); ends = 1.1;
       word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', ev.out);
     }
+  } else if (msg.type === 'pvp_emote' && pvp) {
+    const sender = pvp.state.players.find((p) => p.uid === msg.fromUid);
+    showEmote(sender?.nickname || '?', msg.id);
   } else if (msg.type === 'opponent_disconnected' && pvp) {
-    $('pvp-status').textContent = W.pvpOppDC; $('pvp-status').hidden = false;
+    setPvpStatus(W.pvpOppDC);
   } else if (msg.type === 'opponent_reconnected' && pvp) {
     enterPvpTurn(pvp.state);
   } else if (msg.type === 'match_end' && pvp) {
@@ -495,7 +524,7 @@ pvpClient.onPvpMessage((msg) => {
     const won = st.winnerIndex === meIdx;
     const opp = st.players[oppIdx];
     const card = $('card');
-    mode = 'menu'; opened = now(); pvp = null; $('pvp-status').hidden = true; $('skill-btn').hidden = true;
+    mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; $('pvp-status').hidden = true; $('skill-btn').hidden = true; $('emote-bar').hidden = true;
     document.body.classList.remove('live');
     card.querySelector('h2').textContent = won ? W.win : W.lose;
     $('line').textContent = `${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}`;
@@ -547,6 +576,10 @@ function frame() {
   requestAnimationFrame(frame);
   const t = mode === 'menu' ? now() : away ?? now(), dt = Math.min(.05, t - last); last = t; let s = clock(t);
   if (cheer > 0) cheer = Math.max(0, cheer - dt * 0.45);
+  if (pvp && pvpDeadline) {
+    const pct = clamp((pvpDeadline - Date.now()) / Math.max(1000, pvpDuration), 0, 1);
+    $('pvp-timer').style.setProperty('--pct', `${Math.round(pct * 100)}%`);
+  }
   if (speedUntil && t >= speedUntil) { speedUntil = 0; $('speed-badge').hidden = true; }
   if (later && t >= later.at) { const l = later; later = null; l.run(); }
   if (old && s > (hint ? 0 : .5)) { old = false; word('', hint); }
@@ -586,7 +619,7 @@ document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
-const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
+const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
 // My bat: mouse carries + click swings. On touch: one-thumb drag+release OR two-thumb (1st thumb aims, 2nd thumb taps to swing!).

@@ -1,6 +1,6 @@
 // Versioned player records, points, skills/cosmetics & ranked stats (offline-first, mergeable with server profile).
 import { START_MMR, seasonKey } from './rank.js';
-import { COSMETICS, DEFAULT_LOADOUT, DEFAULT_UNLOCKED_COSMETICS, DEFAULT_UNLOCKED_SKILLS, SKILLS } from './skills.js';
+import { COSMETICS, DEFAULT_LOADOUT, DEFAULT_UNLOCKED_COSMETICS, DEFAULT_UNLOCKED_SKILLS, SKILLS, STADIUM_THEMES } from './skills.js';
 
 export const RECORDS_VERSION = 3;
 
@@ -44,6 +44,8 @@ export const emptyRecords = () => ({
   loadout: { ...DEFAULT_LOADOUT },
   unlockedCosmetics: [...DEFAULT_UNLOCKED_COSMETICS],
   batTheme: 'default',
+  unlockedStadiums: ['day'],
+  stadiumTheme: 'day',
   title: 'rookie',
   daily: emptyDaily(),
   ranked: { mmr: START_MMR, wins: 0, losses: 0, season: seasonKey() },
@@ -217,6 +219,8 @@ export function sanitizeRecords(raw, legacy = {}) {
   const batLoad = src.loadout?.bat in SKILLS && SKILLS[src.loadout.bat].role === 'bat' ? src.loadout.bat : DEFAULT_LOADOUT.bat;
   const pitchLoad = src.loadout?.pitch in SKILLS && SKILLS[src.loadout.pitch].role === 'pitch' ? src.loadout.pitch : DEFAULT_LOADOUT.pitch;
   const batTheme = src.batTheme in COSMETICS && unlockedCosmetics.includes(src.batTheme) ? src.batTheme : 'default';
+  const unlockedStadiums = [...new Set(['day', ...(Array.isArray(src.unlockedStadiums) ? src.unlockedStadiums : [])].filter((id) => id in STADIUM_THEMES))];
+  const stadiumTheme = src.stadiumTheme in STADIUM_THEMES && unlockedStadiums.includes(src.stadiumTheme) ? src.stadiumTheme : 'day';
 
   const rk = src.ranked && typeof src.ranked === 'object' ? src.ranked : {};
   const ranked = {
@@ -259,6 +263,8 @@ export function sanitizeRecords(raw, legacy = {}) {
     loadout: { bat: batLoad, pitch: pitchLoad },
     unlockedCosmetics,
     batTheme,
+    unlockedStadiums,
+    stadiumTheme,
     title,
     daily,
     ranked,
@@ -301,6 +307,8 @@ export function mergeRecords(localRaw, remoteRaw) {
     loadout: { ...newer.loadout },
     unlockedCosmetics: [...new Set([...a.unlockedCosmetics, ...b.unlockedCosmetics])],
     batTheme: newer.batTheme,
+    unlockedStadiums: [...new Set([...a.unlockedStadiums, ...b.unlockedStadiums])],
+    stadiumTheme: newer.stadiumTheme,
     title: newer.title,
     daily: a.daily.date === b.daily.date ? {
       date: a.daily.date,
