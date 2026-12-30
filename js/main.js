@@ -17,8 +17,11 @@ import { createPanel } from './ui.js';
 import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const RELEASE = .72, HASTE = 1.9, SWINGS = .06, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; s after the plate until which one can swing, and until it is settled that nobody did
+const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOME = structuredClone(SPOTS), called = (team) => team[lang], now = () => performance.now() / 1000;
+const buzz = (ms = 12) => { if (!calm && thumb && navigator.vibrate) try { navigator.vibrate(ms); } catch {} };
+/** Guard against Android WebView PointerEvent.timeStamp clock skew vs performance.now(). */
+const evTime = (e) => { const ts = e.timeStamp / 1000, n = now(); return Number.isFinite(ts) && Math.abs(ts - n) < 2 ? ts : n; };
 let rand = Math.random, challengeSession = null, challengeInputs = [];
 let skillUses = { bat: 0, pitch: 0 }, skillArmed = null;
 let cheer = 0, bannerText = '', bannerUntil = 0, speedUntil = 0;
@@ -209,7 +212,7 @@ function fly(leaves) {
   scene.fly(cross, home, c, { trail: false }); take(scene, c, home, SPOTS[1]);
 }
 function hold(s) {
-  mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3));
+  mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3)); buzz(10);
   scene.players[1].pose(s, s + bot.FULL, { lean: -.4, bend: -.5, tall: 1.14, ry: .16 }, 'out');
 }
 function release(s, h) {
@@ -300,7 +303,7 @@ function settle(s, t) {
     if (!calm) spawnCelebration('homer');
   }
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
-  if (r.walk) sound.play.glove(); else sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02);
+  if (r.walk) sound.play.glove(); else { sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02); buzz(big ? 35 : 16); }
   const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
   const when = r.walk ? .02 : hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
   later = { at: t0 + when, run() {
@@ -586,22 +589,53 @@ addEventListener('blur', leave); addEventListener('focus', back);
 const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
-// My bat: a mouse carries it and a click swings. A thumb would cover it, so the bat moves along with a thumb that is anywhere on the screen, and swings when it is lifted.
+// My bat: mouse carries + click swings. On touch: one-thumb drag+release OR two-thumb (1st thumb aims, 2nd thumb taps to swing!).
 addEventListener('pointerdown', (e) => {
-  if (free(e) || e.button) return; e.preventDefault(); if (waking()) return; thumb = !mouse(e); if (mode !== 'hold') finger = e.pointerId;
-  grip = null; if (thumb && !g.top) { if (mode !== 'pitch') press(e.timeStamp / 1000); carry(e); } else { press(e.timeStamp / 1000, at(e)); if (thumb && g.top) grip = { x: e.clientX, y: e.clientY, bat: at(e) }; }
+  if (free(e) || e.button) return;
+  e.preventDefault();
+  if (waking()) return;
+  thumb = !mouse(e);
+  const t = evTime(e);
+  // Two-thumb batting support: while 1st thumb aims the bat, tapping anywhere with a 2nd thumb swings immediately!
+  if (thumb && g && !g.top && mode === 'pitch' && finger !== null && e.pointerId !== finger) {
+    cut(t);
+    return;
+  }
+  if (mode !== 'hold') finger = e.pointerId;
+  grip = null;
+  if (thumb && !g.top) {
+    if (mode !== 'pitch') press(t);
+    carry(e);
+  } else {
+    press(t, at(e));
+    if (thumb && g.top) grip = { x: e.clientX, y: e.clientY, bat: at(e) };
+  }
 });
 /** A thumb that pressed the wrong cell slides to the right one before it is lifted: more than half a cell counts. */
 function slide(e) {
   grip ??= { x: e.clientX, y: e.clientY, bat: cell }; const by = moved({ x: 0, y: 0 }, e.clientX - grip.x, e.clientY - grip.y), to = (k) => clamp(grip.bat[k] + Math.round(by[k]), -1, 1), x = to('x'), y = to('y');
-  if (x !== cell.x || y !== cell.y) { thrown = cell = { x, y }; catcher(e.timeStamp / 1000 - t0); }
+  if (x !== cell.x || y !== cell.y) { thrown = cell = { x, y }; catcher(evTime(e) - t0); buzz(6); }
 }
 function carry(e) { if (!thumb) return cell = batAt(e.clientX, e.clientY); if (e.pointerId !== finger) return; grip ??= { x: e.clientX, y: e.clientY, bat: cell }; cell = moved(grip.bat, e.clientX - grip.x, e.clientY - grip.y); }
-addEventListener('pointermove', (e) => { if (free(e)) return; if (!g.top) { if (mode === 'pitch') carry(e); } else if (mode === 'aim' && !soon) cell = at(e); else if (mode === 'hold' && thumb && e.pointerId === finger) slide(e); });
-addEventListener('pointerup', (e) => { if (e.pointerId !== finger) return; finger = null; if (thumb && g && !g.top) cut(e.timeStamp / 1000); lift(e.timeStamp / 1000); });
+// Never let free(e) swallow pointermove/pointerup once a field drag (`finger`) is already in progress!
+addEventListener('pointermove', (e) => {
+  const activeDrag = finger !== null && e.pointerId === finger;
+  if (!activeDrag && free(e)) return;
+  if (!g) return;
+  if (!g.top) { if (mode === 'pitch') carry(e); }
+  else if (mode === 'aim' && !soon) cell = at(e);
+  else if (mode === 'hold' && thumb && e.pointerId === finger) slide(e);
+});
+addEventListener('pointerup', (e) => {
+  if (e.pointerId !== finger) return;
+  finger = null;
+  const t = evTime(e);
+  if (thumb && g && !g.top) cut(t);
+  lift(t);
+});
 addEventListener('pointercancel', (e) => { if (e.pointerId === finger) drop(); });
 addEventListener('contextmenu', (e) => { if (mode !== 'menu') e.preventDefault(); });
-addEventListener('touchmove', (e) => { if (mode !== 'menu') e.preventDefault(); }, { passive: false });
+addEventListener('touchmove', (e) => { if (mode !== 'menu' && !e.target.closest?.('#pitch-bar')) e.preventDefault(); }, { passive: false });
 const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }, key = (e) => ['Space', 'Enter'].includes(e.code) && !free(e);
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && mode === 'menu' && panel.isOpen()) return panel.close();
