@@ -17,17 +17,17 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
 // travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.62, cost: 1, kmh: [138, 158], arc: 0.4, exp: 3.0 },
-  slider: { travel: 0.74, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.9, exp: 4.2 },
-  change: { travel: 0.9, cost: 1, kmh: [114, 132], arc: 2.0, exp: 3.2 },
-  curve: { travel: 0.87, cost: 1.3, bends: [1.2, 2.2], kmh: [108, 126], arc: 3.4, exp: 3.0 },
-  fork: { travel: 0.69, cost: 1.6, bends: [0, 1.5], kmh: [124, 142], arc: 0.7, exp: 4.8 },
+  fast: { travel: 0.60, cost: 1, kmh: [142, 160], arc: 0.25, exp: 3.0, color: '#16233f', arrow: '↑' },
+  slider: { travel: 0.74, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.85, exp: 4.5, color: '#2563eb', arrow: '→' },
+  change: { travel: 0.92, cost: 1, kmh: [108, 126], arc: 2.3, exp: 3.4, color: '#d97706', arrow: '↓' },
+  curve: { travel: 0.88, cost: 1.3, bends: [1.2, 2.2], kmh: [106, 124], arc: 4.2, exp: 2.9, color: '#16a34a', arrow: '↷' },
+  fork: { travel: 0.67, cost: 1.35, bends: [0, 2.1], kmh: [126, 144], arc: 0.45, exp: 5.5, color: '#dc2626', arrow: '⤓' },
 };
 export const ALL_KINDS = {
   ...KINDS,
-  twoSeam: { travel: 0.65, cost: 1.05, bends: [-1.0, 0.7], kmh: [134, 152], arc: 0.6, exp: 3.6 },
-  cutter: { travel: 0.66, cost: 1.15, bends: [1.3, 0.3], kmh: [132, 149], arc: 0.6, exp: 4.4 },
-  knuckle: { travel: 0.98, cost: 1.1, bends: [1.2, 1.3], kmh: [96, 112], arc: 2.6, exp: 2.8, wobble: true },
+  twoSeam: { travel: 0.63, cost: 1.05, bends: [-1.4, 1.0], kmh: [136, 154], arc: 0.55, exp: 3.8, color: '#ea580c', arrow: '↙' },
+  cutter: { travel: 0.64, cost: 1.15, bends: [1.5, 0.3], kmh: [134, 151], arc: 0.5, exp: 5.0, color: '#0284c7', arrow: '↘' },
+  knuckle: { travel: 1.02, cost: 1.1, bends: [1.3, 1.3], kmh: [92, 108], arc: 2.8, exp: 2.7, wobble: true, color: '#9333ea', arrow: '〰' },
 };
 export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
@@ -84,7 +84,12 @@ export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, con
   if (missed) {
     return { x, y, kind, travel, kmh, power, costScale, missed: true, ...beyond(x, y, rand() < 0.5) };
   }
-  return { x, y, kind, travel, kmh, power, costScale, ...(kind === 'fork' ? beyond(x, y) : {}) };
+  if (kind === 'fork') {
+    // Forkball ALWAYS plunges downward: low zone (-1) drops below zone as a chase ball; high/mid drops 1 cell lower as a sharp strike!
+    if (y === -1) return { x, y, kind, travel, kmh, power, costScale, ball: true, at: { x, y: -2 } };
+    return { x, y: y - 1, kind, travel, kmh, power, costScale };
+  }
+  return { x, y, kind, travel, kmh, power, costScale };
 }
 const steps = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 /** The pitch as his team remembers it. two: it came with two strikes. far: it went as far as it could from the cell he let you see. */

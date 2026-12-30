@@ -66,7 +66,9 @@ function renderPitchBar() {
   bar.replaceChildren(...choices.map((k) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = k ? W.kinds[k] : W.pitchAuto;
+    const spec = k ? bot.ALL_KINDS[k] : null;
+    b.textContent = k ? `${W.kinds[k]} ${spec?.arrow || ''}`.trim() : W.pitchAuto;
+    if (spec?.color) b.style.setProperty('--pc', spec.color);
     b.ariaPressed = String(selectedKind === k);
     b.onclick = () => { selectedKind = k; renderPitchBar(); };
     return b;
@@ -218,13 +220,13 @@ function windUp(t) {
 function fly(leaves) {
   const c = scene.players[2], home = cross + thrown.travel * .3, { to, high } = over(thrown); ready(scene, cross - .5, cross - .1);
   const spec = bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast;
-  const tint = thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : null;
+  const tint = thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : (spec.color || null);
   scene.fly(leaves, cross, to, {
     trail: true,
     high,
     arc: spec.arc ?? 1,
     bend: apart(thrown, bot.seems(thrown)),
-    curveExp: thrown.magic ? 4.8 : (spec.exp ?? 3.5),
+    curveExp: thrown.magic ? 5.2 : (spec.exp ?? 3.5),
     wobble: !!spec.wobble,
     tint,
   });

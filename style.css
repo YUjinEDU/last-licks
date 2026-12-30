@@ -43,7 +43,7 @@ body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-
 #pitch-bar { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100vw - 150px); overflow-x: auto; padding: 5px 7px; border: 3px solid var(--ink); border-radius: 15px; background: rgba(255,255,255,.94); z-index: 6; touch-action: pan-x; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #pitch-bar::-webkit-scrollbar { display: none; }
 #pitch-bar button { min-height: 40px; padding: 0 12px; border: 2px solid transparent; border-radius: 10px; background: var(--paper); font-size: 14px; font-weight: 800; white-space: nowrap; flex-shrink: 0; }
-#pitch-bar button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+#pitch-bar button[aria-pressed="true"] { background: var(--pc, var(--ink)); color: #fff; border-color: var(--ink); }
 .mission-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-radius: 11px; background: var(--paper); margin-bottom: 6px; font-size: 14px; font-weight: 700; }
 .mission-row button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--red); color: #fff; font-size: 13px; font-weight: 800; }
 .mission-row button:disabled { background: var(--ink); opacity: .4; cursor: default; }

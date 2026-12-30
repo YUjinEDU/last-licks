@@ -165,8 +165,8 @@ export class Scene {
     let wx = 0, wy = 0;
     if (f.wobble) {
       const env = Math.sin(u * Math.PI);
-      wx = Math.sin(u * Math.PI * 3.5) * 18 * env;
-      wy = Math.cos(u * Math.PI * 2.5) * 14 * env;
+      wx = Math.sin(u * Math.PI * 4.0) * 28 * env;
+      wy = Math.cos(u * Math.PI * 3.0) * 22 * env;
     }
     return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + bx * off + wx, gy - up - by * off - wy], ground, flying: u < 1 };
   }

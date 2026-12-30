@@ -4,7 +4,10 @@ node_modules
 server/.data
 mobile/www
 mobile/dist
+mobile/store-assets
+mobile/KEYSTORE_INFO.txt
 mobile/android/release.keystore
+mobile/android/last-licks-upload.jks
 mobile/android/app/src/main/assets/public
 mobile/android/.gradle
 mobile/android/app/build
