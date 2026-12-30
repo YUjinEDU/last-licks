@@ -3,6 +3,8 @@ node_modules
 .firebase
 server/.data
 mobile/www
+mobile/dist
+mobile/android/release.keystore
 mobile/android/app/src/main/assets/public
 mobile/android/.gradle
 mobile/android/app/build
