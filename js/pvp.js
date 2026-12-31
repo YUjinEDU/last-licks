@@ -12,26 +12,49 @@ export const PVP_PITCH_TIMEOUT_MS = 15000;
 export const PVP_SWING_TIMEOUT_MS = 9000;
 export const PVP_DISCONNECT_GRACE_MS = 30000;
 
+export const DEFAULT_PVP_RULES = {
+  innings: PVP_INNINGS,
+  firstBat: 'random', // 'random' | 'host' | 'guest'
+  skills: true,
+  mercy: 10, // 0 | 5 | 10
+  pitchSec: 15, // 10 | 15 | 20
+};
+
+export function sanitizePvpRules(raw = {}, { locked = false } = {}) {
+  if (locked) return { ...DEFAULT_PVP_RULES };
+  const innings = [1, 3, 5].includes(Number(raw.innings)) ? Number(raw.innings) : DEFAULT_PVP_RULES.innings;
+  const firstBat = ['random', 'host', 'guest'].includes(raw.firstBat) ? raw.firstBat : DEFAULT_PVP_RULES.firstBat;
+  const skills = typeof raw.skills === 'boolean' ? raw.skills : DEFAULT_PVP_RULES.skills;
+  const rawMercy = (raw.mercy === null || raw.mercy === undefined || raw.mercy === '' || raw.mercy === false) ? NaN : Number(raw.mercy);
+  const mercy = [0, 5, 10].includes(rawMercy) ? rawMercy : DEFAULT_PVP_RULES.mercy;
+  const pitchSec = [10, 15, 20].includes(Number(raw.pitchSec)) ? Number(raw.pitchSec) : DEFAULT_PVP_RULES.pitchSec;
+  return { innings, firstBat, skills, mercy, pitchSec };
+}
+
 export function createPvpMatch({
   matchId,
   mode = 'friendly', // 'friendly' | 'ranked'
   innings = PVP_INNINGS,
+  rules = null,
   players, // [{ uid, nickname, mmr, loadout: { bat, pitch }, batColor }]
   salt = Math.random() * 1000,
 }) {
   const [p0, p1] = players;
+  const cleanRules = sanitizePvpRules({ innings, ...(rules || {}) }, { locked: mode === 'ranked' });
+  const skillQuota = cleanRules.skills ? 1 : 0;
   return {
     matchId,
     mode,
-    innings,
+    innings: cleanRules.innings,
+    rules: cleanRules,
     salt,
     inning: 1,
     top: true, // top: players[0] bats, players[1] pitches; bottom: players[1] bats, players[0] pitches
     scores: [0, 0],
     left: [1, 1], // pitcher stamina for players[0] and players[1]
     skillsLeft: [
-      { bat: 1, pitch: 1 },
-      { bat: 1, pitch: 1 },
+      { bat: skillQuota, pitch: skillQuota },
+      { bat: skillQuota, pitch: skillQuota },
     ],
     players: [
       { uid: p0.uid, nickname: p0.nickname, mmr: p0.mmr ?? 1000, loadout: { bat: p0.loadout?.bat || 'hawk', pitch: p0.loadout?.pitch || 'steel' }, batColor: p0.batColor ?? null },
@@ -52,6 +75,7 @@ export const batterIndex = (m) => (m.top ? 0 : 1);
 export const pitcherIndex = (m) => (m.top ? 1 : 0);
 
 export function liveScores(m) {
+  if (m.phase === 'finished') return [...m.scores];
   const b = batterIndex(m);
   return [
     m.scores[0] + (b === 0 ? m.half.runs : 0),
@@ -66,7 +90,7 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   if (m.players[pIdx].uid !== uid) return { ok: false, reason: 'not_pitcher' };
   if (![-1, 0, 1].includes(x) || ![-1, 0, 1].includes(y)) return { ok: false, reason: 'invalid_cell' };
   const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number(hold) || bot.MARKS[0]));
-  const selectedKind = kind && kind in bot.ALL_KINDS ? kind : null;
+  const selectedKind = typeof kind === 'string' && Object.hasOwn(bot.ALL_KINDS, kind) ? kind : null;
 
   let activeSkill = null;
   if (useSkill && m.skillsLeft[pIdx].pitch > 0) {
@@ -85,7 +109,7 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   m.pendingPitch = {
     thrown: pvpThrown,
     pitcherSkill: activeSkill,
-    sentAt: Date.now(),
+    sentAt: performance.now(),
   };
   m.phase = 'batter_swing';
   m.pitchNum++;
@@ -94,7 +118,7 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
 }
 
 /** Batter submits { swing: null | { off, x, y }, useSkill } during phase === 'batter_swing'. */
-export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) {
+export function submitPvpSwing(m, uid, { swing = null, useSkill = false, enforceTiming = false } = {}) {
   if (m.phase !== 'batter_swing' || !m.pendingPitch) return { ok: false, reason: 'wrong_phase' };
   const bIdx = batterIndex(m);
   const pIdx = pitcherIndex(m);
@@ -108,8 +132,14 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
 
   let cleanSwing = null;
   if (swing && typeof swing === 'object') {
-    const off = Number(swing.off), x = Number(swing.x), y = Number(swing.y);
-    if (Number.isFinite(off) && Number.isFinite(x) && Number.isFinite(y) && Math.abs(off) <= 1.2 && Math.abs(x) <= 3 && Math.abs(y) <= 3) {
+    let off = Number(swing.off), x = Number(swing.x), y = Number(swing.y);
+    if (Number.isFinite(off) && Number.isFinite(x) && Number.isFinite(y) && Math.abs(off) <= 1.6 && Math.abs(x) <= 3 && Math.abs(y) <= 3) {
+      if (enforceTiming) {
+        const elapsedMs = performance.now() - (m.pendingPitch.sentAt ?? 0);
+        // Earliest legitimate client cut() is RELEASE(720ms) + 120ms = 840ms; contact around 720ms + travel - 100ms
+        const minContactMs = Math.max(600, Math.round((0.72 + (m.pendingPitch.thrown?.travel ?? 0.48) - 0.35) * 1000));
+        if (elapsedMs < 600 || (Math.abs(off) <= 0.12 && elapsedMs < minContactMs)) off = -0.35;
+      }
       cleanSwing = { off, x, y };
     }
   }
@@ -124,6 +154,7 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
   });
 
   // Update half-inning & walk-off trim in final bottom inning
+  const prevRuns = m.half.runs;
   let nextHalf = res.half;
   const [s0, s1] = m.scores;
   if (!m.top && m.inning >= m.innings) {
@@ -133,10 +164,11 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
       nextHalf = { ...nextHalf, runs: nextHalf.runs - over };
     }
   }
+  const runsDelta = Math.max(0, nextHalf.runs - prevRuns);
   m.half = nextHalf;
 
   // Pitcher stamina cost (0 + heal if 'steel'/'reliever' skill active, scales with power effort)
-  const baseCost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1);
+  const baseCost = (Object.hasOwn(bot.ALL_KINDS, thrown.kind) ? bot.ALL_KINDS[thrown.kind] : bot.KINDS.fast).cost * (thrown.costScale ?? 1);
   const cost = baseCost * pitchCostScale(pitcherSkill);
   m.left[pIdx] = Math.min(1, Math.max(0, m.left[pIdx] - cost / PVP_PITCH_STAMINA + pitchHealAmount(pitcherSkill)));
 
@@ -145,7 +177,8 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
 
   // Check game end / half-inning switch
   let switched = false;
-  if (Math.abs(live0 - live1) >= 10) {
+  const mercyDiff = m.rules?.mercy ?? 10;
+  if (mercyDiff > 0 && Math.abs(live0 - live1) >= mercyDiff) {
     m.scores = [live0, live1];
     m.phase = 'finished';
     m.winnerIndex = live0 > live1 ? 0 : 1;
@@ -205,6 +238,7 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false } = {}) 
     pitcherSkill,
     batterSkill,
     switched,
+    runsDelta,
   };
 
   return { ok: true, event: m.lastEvent };
@@ -217,6 +251,7 @@ export function pvpSnapshot(m, viewerUid = null) {
     matchId: m.matchId,
     mode: m.mode,
     innings: m.innings,
+    rules: { ...(m.rules ?? DEFAULT_PVP_RULES) },
     inning: m.inning,
     top: m.top,
     scores: liveScores(m),

@@ -1,23 +1,30 @@
 // Short sounds made from noise and one tone. No recordings.
 let ctx, out, noise, on = false;
 export function wake() {
-  on = true;
-  if (!ctx) {
-    ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const v = ctx.createGain(); v.gain.value = .5; out.connect(v).connect(ctx.destination);
-    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  try {
+    if (!ctx) {
+      ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const v = ctx.createGain(); v.gain.value = .5; out.connect(v).connect(ctx.destination);
+      noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    on = true;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  } catch {
+    on = false;
   }
-  ctx.resume();
 }
-export const sleep = () => { on = false; ctx?.suspend(); };
+export function resumeIfNeeded() {
+  if (on && ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+}
+export const sleep = () => { on = false; ctx?.suspend?.().catch?.(() => {}); };
 function hiss(f, q, v, rise, fall, wait = 0) {
-  if (!on) return;
-  const t = ctx.currentTime + wait, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
+  if (!on || !ctx) return;
+  const t = Math.max(0, ctx.currentTime + wait), s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; s.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + rise); g.gain.exponentialRampToValueAtTime(.001, t + rise + fall);
   s.connect(b).connect(g).connect(out); s.start(t, Math.random()); s.stop(t + rise + fall);
 }
 function tone(from, to, v, long, wait = 0, type = 'triangle') {
-  if (!on) return;
-  const t = ctx.currentTime + wait, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long);
+  if (!on || !ctx) return;
+  const t = Math.max(0, ctx.currentTime + wait), o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + long); o.connect(g).connect(out); o.start(t); o.stop(t + long);
 }
 export const play = {

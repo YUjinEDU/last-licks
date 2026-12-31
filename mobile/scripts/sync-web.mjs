@@ -9,7 +9,7 @@ const ROOT_DIR = path.resolve(MOBILE_DIR, '..');
 const WWW_DIR = path.join(MOBILE_DIR, 'www');
 
 const FILES = ['index.html', 'style.css', 'privacy.html'];
-const DIRS = ['js', 'fonts', 'media'];
+const DIRS = ['js', 'fonts'];
 
 fs.rmSync(WWW_DIR, { recursive: true, force: true });
 fs.mkdirSync(WWW_DIR, { recursive: true });

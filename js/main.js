@@ -6,7 +6,7 @@ import { next as turn, retired, start, tire, total, walkOff } from './match.js';
 import { IN_A_ROW, RUNS, atLeast, sum } from './real.js';
 import * as net from './net.js';
 import * as pvpClient from './pvpClient.js';
-import { applyGame, sanitizeRecords } from './records.js';
+import { applyGame, mergeRecords, sanitizeRecords } from './records.js';
 import { createRng, dailySeed, randomSeed, utcDayKey } from './rng.js';
 import { HOMER, pitch, stand } from './rules.js';
 import { Scene } from './scene.js';
@@ -14,7 +14,7 @@ import { COSMETICS, SKILLS, batHomerScale, batSizeScale, pitchCostScale, pitchGr
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellAt, draw, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
+import { INK, RED, apart, batAt, cellAt, cellDelta, draw, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
@@ -26,12 +26,30 @@ let rand = Math.random, challengeSession = null, challengeInputs = [], isDailyRu
 let skillUses = { bat: 0, pitch: 0 }, skillArmed = null;
 let cheer = 0, bannerText = '', bannerUntil = 0, speedUntil = 0;
 let selectedKind = null, pitcherView = false;
-let pvp = null, pvpDeadline = 0, pvpDuration = 15000, emoteTimer = null;
+let pvp = null, pvpDeadline = 0, pvpDuration = 15000, emoteTimer = null, pvpReconnectTimer = null, pvpReconnectTries = 0;
 
+const setPvpTimer = (msg) => {
+  if (!msg) return;
+  if (typeof msg.turnRemainingMs === 'number' && msg.turnRemainingMs > 0) {
+    pvpDeadline = Date.now() + msg.turnRemainingMs;
+    pvpDuration = msg.turnDurationMs || msg.turnRemainingMs;
+  } else if (msg.turnDeadline) {
+    pvpDeadline = msg.turnDeadline;
+    pvpDuration = msg.turnDurationMs || 15000;
+  } else if (msg.turnDeadline === null) {
+    pvpDeadline = 0;
+  }
+};
+const pvpLabel = (st, txt) => `${st.inning}${st.top ? '▲' : '▼'} · ${txt}`;
 const setPvpStatus = (txt, deadline = null, duration = null) => {
   $('pvp-text').textContent = txt;
   $('pvp-status').hidden = false;
   if (deadline) { pvpDeadline = deadline; pvpDuration = duration || 15000; }
+};
+const clearPvpTimers = () => {
+  if (pvpReconnectTimer) { clearTimeout(pvpReconnectTimer); pvpReconnectTimer = null; }
+  if (pvp?.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
+  pvpReconnectTries = 0;
 };
 const EMOTE_ICON = { nice: '👍', wow: '😱', fire: '🔥', gg: '🤝' };
 function showEmote(who, id) {
@@ -58,7 +76,7 @@ function renderPitchBar() {
   const bar = $('pitch-bar'), camBtn = $('cam-btn');
   const show = g && mode !== 'menu' && g.top;
   bar.hidden = !show;
-  camBtn.hidden = !show;
+  camBtn.hidden = !show || mode === 'pitch';
   camBtn.textContent = pitcherView ? W.camPitcher : W.camCatcher;
   camBtn.classList.toggle('on', pitcherView);
   if (!show) return;
@@ -100,7 +118,8 @@ function word(text, small = '', good = false) { const e = $('word'); old = false
 function number(id, v, name, up) { const p = $(id), b = p.firstChild; p.hidden = v === null; p.lastChild.textContent = name; p.classList.toggle('now', up); if (b.textContent === String(v)) return; b.textContent = v; b.className = ''; void b.offsetWidth; if (v) b.className = 'up'; }
 function board() {
   const { them, me } = total(g), { outs, strikes, balls, book } = g.half, row = retired(g), left = Math.round(100 * g.left[g.top ? 'me' : 'them']);
-  number('them', g.mode === 'match' ? them : null, g.team ? called(g.team) : '', g.top); number('me', g.mode === 'pitch' ? row : me, { match: W.me, bat: W.runs(me), pitch: W.row(row) }[g.mode], !g.top);
+  number('them', g.mode === 'match' || g.mode === 'pvp' ? them : null, g.team ? called(g.team) : '', g.top);
+  number('me', g.mode === 'pitch' ? row : me, { match: W.me, pvp: W.me, bat: W.runs(me), pitch: W.row(row) }[g.mode], !g.top);
   for (const [id, k] of Object.entries({ outs, strikes, balls })) [...$(id).children].forEach((x, i) => x.classList.toggle('on', i < k));
   $('count').ariaLabel = W.count(balls, strikes, outs) + (g.mode === 'bat' ? '' : ', ' + W.strength(left)); $('left').hidden = g.mode === 'bat'; $('left').className = g.top ? 'mine' : ''; $('left').style.setProperty('--left', left + '%');
   $('book').textContent = book.slice(-10).join('  ');
@@ -131,14 +150,24 @@ function showCutIn(skillId) {
   cutinTimer = setTimeout(() => { el.hidden = true; }, 1100);
 }
 
+function activeSkillId(role) {
+  if (pvp) {
+    const me = pvp.state.players?.[pvp.state.meIndex];
+    if (me?.loadout?.[role] && SKILLS[me.loadout[role]]) return me.loadout[role];
+  }
+  return records.loadout?.[role] || (role === 'bat' ? 'hawk' : 'steel');
+}
+
 function updateSkillBtn() {
   const btn = $('skill-btn');
-  if (!g || mode === 'menu' || (g.mode !== 'match' && g.mode !== 'pvp')) { btn.hidden = true; return; }
+  if (!g || mode === 'menu' || (g.mode !== 'match' && g.mode !== 'pvp') || (pvp && pvp.state.rules?.skills === false)) { btn.hidden = true; return; }
   const role = g.top ? 'pitch' : 'bat';
-  const id = records.loadout?.[role] || (role === 'bat' ? 'hawk' : 'steel');
+  const id = activeSkillId(role);
   const sk = SKILLS[id];
   const left = pvp ? (pvp.state.skillsLeft?.[pvp.state.meIndex]?.[role] ?? 0) : skillUses[role];
-  const canArm = left > 0 && (g.top ? ['aim', 'break'].includes(mode) : ['pitch', 'break'].includes(mode) && !pvp?.wait);
+  const canArm = left > 0 && (g.top
+    ? ['aim', 'break'].includes(mode)
+    : ['pitch', 'break'].includes(mode) || (!!pvp && mode === 'pvp_wait' && pvp.wait === 'pitch'));
   btn.hidden = false;
   btn.style.setProperty('--sk-accent', sk.accent);
   btn.classList.toggle('armed', skillArmed === id);
@@ -149,23 +178,35 @@ function updateSkillBtn() {
 $('skill-btn').onclick = () => {
   if (!g || mode === 'menu') return;
   const role = g.top ? 'pitch' : 'bat';
-  const id = records.loadout?.[role] || (role === 'bat' ? 'hawk' : 'steel');
-  if (skillArmed === id) { skillArmed = null; updateSkillBtn(); return; }
+  const id = activeSkillId(role);
+  if (skillArmed === id) {
+    // Once Hawk Eye has already revealed the current live pitch, disallow disarming to prevent infinite free reveals
+    if (!g.top && mode === 'pitch' && id === 'hawk' && thrown?.hawk) return;
+    skillArmed = null; updateSkillBtn(); return;
+  }
   const left = pvp ? (pvp.state.skillsLeft?.[pvp.state.meIndex]?.[role] ?? 0) : skillUses[role];
   if (left <= 0) return;
   skillArmed = id;
   if (!g.top && mode === 'pitch' && thrown && id === 'hawk') {
+    const prevS = clock(now());
     thrown = viewPitchWithSkill(thrown, 'hawk');
+    if (g.mode === 'match') {
+      // Keep pitch clock monotonic when deepening slow-mo mid-pitch
+      const afterS = clock(now());
+      if (afterS < prevS) t0 -= (prevS - afterS);
+    }
   }
   showCutIn(id);
-  setPitcherCam(pitcherView && mePitching);
+  setPitcherCam(pitcherView && g.top);
   updateSkillBtn(); renderPitchBar();
 };
 
 function begin(kind, team, session = null, daily = false) {
   sound.wake(); if (saved.quiet) sound.sleep();
-  panel.close();
-  pvp = null; $('pvp-status').hidden = true; $('emote-bar').hidden = true;
+  panel.close({ clearToast: true });
+  clearPvpTimers();
+  pvp = null; pvpDeadline = 0; $('pvp-status').hidden = true; $('emote-bar').hidden = true; $('speed-badge').hidden = true;
+  bannerText = ''; bannerUntil = 0; cheer = 0; speedUntil = 0;
   setNightMode(records.stadiumTheme === 'night');
   challengeSession = session; challengeInputs = []; isDailyRun = !!daily;
   skillUses = kind === 'match' ? { bat: 1, pitch: 1 } : { bat: 0, pitch: 0 }; skillArmed = null;
@@ -209,7 +250,7 @@ function next(t) {
   if (skillArmed === 'hawk') thrown = viewPitchWithSkill(thrown, 'hawk');
   cross = RELEASE + thrown.travel; mode = 'pitch'; updateSkillBtn();
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
-  say(t, before, tell(thumb ? 'drag' : 'point', 2) || thrown.missed && tell(thumb ? 'keep' : 'outside', 2) || tell('path', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1) || tell('middle', 1));
+  say(t, before, tell(thumb ? 'drag' : 'point', 2) || thrown.missed && tell(thumb ? 'keep' : 'outside', 2) || tell('path', 1) || bent && tell('breaks', 1) || g.mode === 'match' && g.left.them < .5 && tell('tires', 1) || tell('ring', 1));
 }
 /** Starts the clock of a pitch. If there is something to say, everybody waits until the last word has been read. */
 function say(t, before, text) { hint = text; t0 = t; if (!text) return; if (!before) word('', text); if (before || !g.top) t0 += .8; }
@@ -240,10 +281,18 @@ function release(s, h) {
   const leaves = s + .14, p = scene.players[1];
   const useSkill = g.top && skillArmed && (pvp || skillUses.pitch > 0);
   if (pvp) {
+    soon = null; finger = null; grip = null;
     const sentSkill = !!useSkill;
+    const ok = pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill, kind: selectedKind });
+    if (!ok) {
+      mode = 'aim';
+      p.rest(s);
+      setPvpStatus(W.pvpReconnecting);
+      return;
+    }
     skillArmed = null; updateSkillBtn();
-    pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill, kind: selectedKind });
-    pvp.wait = 'swing'; setPvpStatus(W.pvpWaitSwing);
+    p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+    pvp.wait = 'swing'; setPvpStatus(pvpLabel(pvp.state, W.pvpWaitSwing));
     mode = 'pvp_wait'; sound.play.whiff(.5);
     return;
   }
@@ -271,10 +320,15 @@ const bring = (t) => swing(scene, t, over(swung));
 
 function press(t, at) {
   const s = t - t0;
-  if (['break', 'gone', 'play'].includes(mode)) { soon = at ?? cell; if (s > (mode === 'gone' ? Math.min(ends, cross + .45) : .55)) next(now()); return; }
+  if (['break', 'gone', 'play'].includes(mode)) {
+    if (pvp) return;
+    soon = at ?? cell;
+    if (s > (mode === 'gone' ? Math.min(ends, cross + .45) : .55)) next(now());
+    return;
+  }
   if (at && mode !== 'hold') cell = at;
   if (mode === 'aim' && s < 0) t0 = t;                                      // enough read
-  if (mode === 'aim') return s < .35 ? soon = cell : hold(s);
+  if (mode === 'aim') return !pvp && s < .35 ? soon = cell : hold(s);
   cut(t);
 }
 /** My swing: when the thumb goes up, or the button or the key goes down. What you see is what counts, so the ball should be over the plate. */
@@ -290,9 +344,15 @@ function drop() { soon = null; finger = grip = null; if (mode === 'hold') { mode
 function settle(s, t) {
   t0 = t - s;
   if (pvp) {
+    soon = null; finger = null; grip = null;
+    pvp.hiddenPitch = false;
+    if (pvp.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
     const useSkill = !g.top && !!skillArmed;
     skillArmed = null; updateSkillBtn();
-    pvpClient.sendPvp({ type: 'pvp_swing', swing: swung ? { off: swung.off, x: swung.x, y: swung.y } : null, useSkill });
+    if (swung) bring(s + .04);
+    const payload = { type: 'pvp_swing', swing: swung ? { off: swung.off, x: swung.x, y: swung.y } : null, useSkill };
+    if (!pvpClient.sendPvp(payload)) pvp.unsentSwing = { pitchNum: pvp.state.pitchNum, payload };
+    pvp.wait = 'result';
     mode = 'pvp_wait';
     return;
   }
@@ -314,7 +374,7 @@ function settle(s, t) {
     return board();
   }
   // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
-  const kind = r.ball.type, big = kind === 'homer', at = t0 + s; look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
+  const kind = r.ball.type, big = kind === 'homer', at = t0 + s; setPitcherCam(false); look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
   // held: the ball waits while the whole swing of .14 s comes round.
   mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
   if (big) {
@@ -325,7 +385,7 @@ function settle(s, t) {
     if (!calm) spawnCelebration('homer');
   }
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
-  if (r.walk) sound.play.glove(); else { sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : held - .02); buzz(big ? 35 : 16); }
+  if (r.walk) sound.play.glove(); else { sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : Math.max(0, held - .02)); buzz(big ? 35 : 16); }
   const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
   const when = r.walk ? .02 : hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
   later = { at: t0 + when, run() {
@@ -364,21 +424,20 @@ for (const b of $('daily').children) b.onclick = () => startSolo(b.value, true);
 /** Keeps a win or a record, also when the player leaves in the middle. Says whether it was a new one. */
 function keep() {
   const { them, me } = total(g), key = g.mode === 'bat' ? 'runs' : 'row', r = g.mode === 'bat' ? me : retired(g);
-  const { next: nextRec, summary } = applyGame(records, g, { pitchCount: challengeInputs.length });
+  const effectiveG = g.mode === 'match' && !g.top && me > them && !g.end ? { ...g, end: 'win' } : g;
+  const { next: nextRec, summary } = applyGame(records, effectiveG, { pitchCount: challengeInputs.length });
   const isNew = g.mode !== 'match' && r > saved[key];
   saveRecords(nextRec);
-  if (g.mode !== 'match') return { isNew, earned: summary.earned };
-  if (!g.top && me > them && !saved.beaten.includes(g.team.id)) save('beaten', [...saved.beaten, g.team.id]);
-  return { isNew: false, earned: summary.earned };
+  return { isNew, earned: summary.earned };
 }
 function finish() {
   const { them, me } = total(g), card = $('card'), { isNew: record, earned } = keep(), put = (title, line, say, tip, more, then) => { card.querySelector('h2').textContent = title; $('line').textContent = line; $('say').textContent = say; $('tip').textContent = tip; $('gain').textContent = earned ? W.earned(earned) : ''; $('more').textContent = more; $('more').onclick = () => seen() && then(); };
-  mode = 'menu'; opened = now(); $('word').textContent = ''; document.body.classList.remove('live');
+  mode = 'menu'; opened = now(); $('word').textContent = ''; $('speed-badge').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0; document.body.classList.remove('live');
   if (g.mode === 'match') {
     const won = g.end === 'win', { team } = g, then = won ? coming(team.league) : team;
     lastShareText = `⚾ ${W.title}\n${won ? '🏆' : '🔥'} ${called(team)} ${them} : ${me} ${W.me}\nhttps://last-licks-kr-26.web.app`;
     put(won ? W.win : W.lose, `${called(team)} ${them} : ${me} ${W.me}`, `${called(team)}: ${team[lang === 'ko' ? 'factKo' : 'factEn']}`, g.called ? W.called : won ? W.beatenSo(W.league[team.league], beaten(team.league), list(team.league).length) : W.tip[Math.floor(rand() * W.tip.length)], !then ? W.all : won ? W.next(called(then)) : W.again, () => then ? begin('match', then) : menu());
-    net.syncRecords(records).then((synced) => { if (synced) saveRecords(synced); }).catch(() => {});
+    net.syncRecords(records).then((synced) => { if (synced) saveRecords(mergeRecords(records, synced)); }).catch(() => {});
   } else {
     const bat = g.mode === 'bat', r = bat ? me : retired(g), real = bat ? RUNS : IN_A_ROW, endedMode = g.mode, wasDaily = isDailyRun;
     lastShareText = `⚾ ${W.title} · ${wasDaily ? `${W.dailyTag} (${utcDayKey()}) ` : ''}${bat ? W.bats : W.pitches}\n🔥 ${bat ? W.score(r) : W.pitchTitle(r)}\nhttps://last-licks-kr-26.web.app`;
@@ -387,7 +446,7 @@ function finish() {
     challengeSession = null; challengeInputs = [];
     if (session?.sessionId) {
       net.submitChallenge(session.sessionId, inputs).then((res) => {
-        if (res?.user?.records) saveRecords(res.user.records);
+        if (res?.user?.records) saveRecords(mergeRecords(records, res.user.records));
         if (res?.ranked) $('gain').textContent = `${earned ? W.earned(earned) + ' · ' : ''}${W.rankSaved}`;
       }).catch(() => {});
     } else if (net.getState().online && !net.getState().signedIn) {
@@ -406,7 +465,8 @@ async function shareResult() {
     await navigator.clipboard.writeText(lastShareText);
     btn.textContent = W.copied;
     setTimeout(() => { btn.textContent = W.shareBtn; }, 2000);
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
     prompt(W.shareBtn, lastShareText);
   }
 }
@@ -420,133 +480,327 @@ $('quit').onclick = () => {
   $('quit').textContent = W.quit;
   if (now() - asked < 2.5) {
     asked = -9; later = null;
-    if (pvp) { pvpClient.sendPvp({ type: 'pvp_forfeit' }); pvp = null; $('pvp-status').hidden = true; menu(); return land(); }
+    if (pvp) { clearPvpTimers(); pvpClient.sendPvp({ type: 'pvp_forfeit' }); pvp = null; pvpDeadline = 0; $('pvp-status').hidden = true; menu(); return land(); }
     keep(); menu(); return land();
   }
   asked = now(); $('quit').textContent = W.sure; $('quit').blur(); setTimeout(() => { $('quit').textContent = W.quit; }, 2500);
 };
 
 // ------------------------------------------------------------------ Realtime 1v1 PvP bridge
-function syncPvpGame(st) {
+function syncPvpGame(st, { keepSides = false } = {}) {
   const meIdx = st.meIndex, oppIdx = meIdx === 0 ? 1 : 0;
   const mePitching = st.pitcherIndex === meIdx;
   const opp = st.players[oppIdx];
+  const prevTop = g ? g.top : mePitching;
   g = {
     mode: 'pvp',
     team: { id: 'pvp', ko: opp.nickname, en: opp.nickname, color: RED },
     inning: st.inning,
-    top: mePitching,
+    top: keepSides ? prevTop : mePitching,
     them: st.scores[oppIdx],
     me: st.scores[meIdx],
     seen: 0,
-    half: st.half,
+    half: keepSides && g ? { ...g.half } : st.half,
     books: [],
     left: { me: st.left[meIdx], them: st.left[oppIdx] },
   };
-  [inks.field, inks.bat] = g.top ? colours : [...colours].reverse();
-  inks.batStick = !g.top ? (COSMETICS[records.batTheme]?.color ?? null) : (opp.batColor ?? null);
+  if (!keepSides) {
+    [inks.field, inks.bat] = g.top ? colours : [...colours].reverse();
+    inks.batStick = !g.top ? (COSMETICS[records.batTheme]?.color ?? null) : (opp.batColor ?? null);
+  }
   board();
 }
 
-function enterPvpTurn(st) {
+function resetPvpAnim() {
+  live = false; shot = 0; look(0); swung = null; old = false; later = null;
+  soon = null; finger = null; grip = null;
+  if (pvp?.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
+  if (pvp) pvp.hiddenPitch = false;
+}
+
+function startPvpIncomingPitch(st, rawThrown, pitcherSkill = null, turnRemainingMs = null) {
+  resetPvpAnim();
+  pvp.pendingSwitch = false;
+  pvp.unsentSwing = null;
   syncPvpGame(st);
-  const meIdx = st.meIndex, mePitching = st.pitcherIndex === meIdx;
-  live = false; swung = null; old = false;
+  showSpeed(rawThrown);
+  if (pitcherSkill) showCutIn(pitcherSkill);
+  pvp.wait = null;
+  cell = { x: 0, y: 0 };
+  thrown = viewPitchWithSkill(rawThrown, skillArmed);
+  cross = RELEASE + thrown.travel; t0 = now(); mode = 'pitch';
+  word('');
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
+  windUp(RELEASE); catcher(0.15); fly(RELEASE);
+  if (document.hidden) {
+    pvp.hiddenPitch = true;
+    const waitMs = Math.max(1200, Math.min(6000, (turnRemainingMs ?? 8000) - 1800));
+    pvp.hiddenSwingTimer = setTimeout(() => {
+      if (pvp && pvp.hiddenPitch && mode === 'pitch') {
+        pvp.hiddenPitch = false;
+        settle(cross + LATE, now());
+      }
+    }, waitMs);
+  }
+  setPvpStatus(pvpLabel(st, W.pvpYourBat));
+  $('emote-bar').hidden = false;
+  setPitcherCam(false);
+  updateSkillBtn(); renderPitchBar();
+}
+
+function startPvpPitcherFlight(st, rawThrown, pitcherSkill = null) {
+  resetPvpAnim();
+  pvp.pendingSwitch = false;
+  skillArmed = null;
+  syncPvpGame(st);
+  setPitcherCam(pitcherView);
+  showSpeed(rawThrown);
+  if (pitcherSkill) showCutIn(pitcherSkill);
+  pvp.wait = 'swing'; mode = 'pvp_wait';
+  thrown = rawThrown;
+  const leaves = 0.22;
+  cross = leaves + thrown.travel; t0 = now();
+  word('');
+  scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
+  scene.players[1].pose(0, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+  catcher(0.05); fly(leaves);
+  setPvpStatus(pvpLabel(st, W.pvpWaitSwing));
+  $('emote-bar').hidden = false;
+  updateSkillBtn(); renderPitchBar();
+}
+
+function pvpStatusFor(st) {
+  if (st.phase === 'finished') return W.pvpEnding;
+  const mePitching = st.pitcherIndex === st.meIndex;
+  if (st.phase === 'batter_swing') return pvpLabel(st, mePitching ? W.pvpWaitSwing : W.pvpYourBat);
+  return pvpLabel(st, mePitching ? W.pvpYourPitch : W.pvpWaitPitch);
+}
+
+function showPvpEndCard(msg) {
+  clearPvpTimers();
+  const st = msg.state, meIdx = st.meIndex, oppIdx = meIdx === 0 ? 1 : 0;
+  const won = st.winnerIndex === meIdx;
+  const opp = st.players[oppIdx];
+  const card = $('card');
+  mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; skillArmed = null;
+  $('word').textContent = ''; $('speed-badge').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0;
+  $('pvp-status').hidden = true; $('skill-btn').hidden = true; $('emote-bar').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true;
+  setPitcherCam(false);
+  document.body.classList.remove('live');
+  card.querySelector('h2').textContent = won ? W.win : W.lose;
+  $('line').textContent = `${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}`;
+  $('say').textContent = st.endReason === 'forfeit' && won ? W.pvpForfeit : '';
+  let eloText = '';
+  if (msg.elo) {
+    const myDelta = won ? msg.elo.gain : -msg.elo.loss;
+    const myMmr = won ? msg.elo.winnerMmr : msg.elo.loserMmr;
+    eloText = W.mmrChange(myDelta, myMmr);
+  }
+  $('tip').textContent = eloText;
+  $('gain').textContent = st.pitchNum > 0 ? W.earned(won ? 30 : 10) : '';
+  lastShareText = `⚾ ${W.title} · ${st.mode === 'ranked' ? W.rankedTab : '1:1 PvP'}\n${won ? '🏆' : '🔥'} ${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}${eloText ? ' · ' + eloText : ''}\nhttps://last-licks-kr-26.web.app`;
+  $('keys').textContent = '';
+  $('more').textContent = W.pvpBtn;
+  $('more').onclick = () => { if (seen()) { menu(); panel.showPvp(); } };
+  card.classList.toggle('won', won);
+  card.hidden = false; $('more').focus();
+  won ? sound.play.cheer(1) : sound.play.over();
+  net.initNet().then(() => { const u = net.getState().user; if (u?.records) saveRecords(mergeRecords(records, u.records)); }).catch(() => {});
+}
+
+function enterPvpTurn(st, opts = {}) {
+  if (pvp?.pendingEnd) {
+    const endMsg = pvp.pendingEnd;
+    pvp.pendingEnd = null;
+    showPvpEndCard(endMsg);
+    return;
+  }
+  resetPvpAnim();
+  const meIdx = st.meIndex, mePitching = st.pitcherIndex === meIdx;
+  if (st.phase === 'finished') {
+    syncPvpGame(st);
+    mode = 'pvp_wait'; pvp.wait = 'end';
+    setPvpStatus(W.pvpEnding);
+    setPitcherCam(false); updateSkillBtn(); renderPitchBar();
+    return;
+  }
+  if (pvp.pendingSwitch && !opts.skipBreak && st.phase === 'pitch_select') {
+    pvp.pendingSwitch = false;
+    syncPvpGame(st);
+    scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
+    mode = 'break'; t0 = now(); ends = 1.25;
+    pvp.wait = mePitching ? null : 'pitch';
+    word(...W.pvpSwitch(st.inning, st.top, !mePitching));
+    setPvpStatus(pvpStatusFor(st));
+    $('emote-bar').hidden = false;
+    setPitcherCam(pitcherView && mePitching);
+    updateSkillBtn(); renderPitchBar();
+    return;
+  }
+  pvp.pendingSwitch = false;
+  if (st.phase === 'batter_swing') {
+    if (!mePitching && opts.thrown) {
+      startPvpIncomingPitch(st, opts.thrown, opts.pitcherSkill, opts.turnRemainingMs);
+      return;
+    }
+    syncPvpGame(st);
+    scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
+    pvp.wait = mePitching ? 'swing' : 'result';
+    mode = 'pvp_wait'; t0 = now(); word('');
+    setPvpStatus(pvpStatusFor(st));
+    $('emote-bar').hidden = false;
+    setPitcherCam(pitcherView && mePitching);
+    updateSkillBtn(); renderPitchBar();
+    return;
+  }
+  syncPvpGame(st);
+  scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
+  word('');
   if (mePitching) {
     want = { x: 0, y: 0, kind: 'fast', hides: true, who: { contact: 3, power: 3 } };
     cell = { x: 0, y: 0 }; t0 = now(); mode = 'aim';
-    pvp.wait = null; setPvpStatus(`${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpYourPitch}`);
+    pvp.wait = null; setPvpStatus(pvpLabel(st, W.pvpYourPitch));
   } else {
-    pvp.wait = 'pitch'; mode = 'pvp_wait';
-    setPvpStatus(`${st.inning}${st.top ? '▲' : '▼'} · ${W.pvpWaitPitch}`);
+    cell = { x: 0, y: 0 }; t0 = now(); pvp.wait = 'pitch'; mode = 'pvp_wait';
+    setPvpStatus(pvpLabel(st, W.pvpWaitPitch));
   }
   $('emote-bar').hidden = false;
   setPitcherCam(pitcherView && mePitching);
   updateSkillBtn(); renderPitchBar();
 }
 
+function schedulePvpReconnect() {
+  if (!pvp || pvp.state.phase === 'finished' || pvpReconnectTimer) return;
+  if (pvpReconnectTries >= 6) return;
+  const delay = [800, 1500, 2500, 3500, 4500, 5000][pvpReconnectTries++] ?? 5000;
+  pvpReconnectTimer = setTimeout(async () => {
+    pvpReconnectTimer = null;
+    if (!pvp || pvp.state.phase === 'finished') return;
+    try {
+      await pvpClient.connectPvp();
+    } catch {
+      schedulePvpReconnect();
+    }
+  }, delay);
+}
+
 pvpClient.onPvpMessage((msg) => {
   if (msg.type === 'match_start' || msg.type === 'match_rejoin') {
+    clearPvpTimers();
     sound.wake(); if (saved.quiet) sound.sleep();
-    panel.close();
+    panel.close({ keepWait: true });
     setNightMode(records.stadiumTheme === 'night');
-    pvp = { state: msg.state, wait: null };
-    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 15000; }
+    bannerText = ''; bannerUntil = 0; cheer = 0; speedUntil = 0; $('speed-badge').hidden = true;
+    const prevUnsent = msg.type === 'match_rejoin' ? pvp?.unsentSwing : null;
+    pvp = { state: msg.state, wait: null, pendingSwitch: false, hiddenPitch: false, hiddenSwingTimer: null, unsentSwing: null, pendingEnd: null };
+    setPvpTimer(msg);
     skillArmed = null; later = null; away = null;
     $('menu').hidden = $('card').hidden = true;
     document.body.classList.remove('away'); document.body.classList.add('live');
     colours = [INK, RED]; document.body.style.setProperty('--them', RED); document.body.style.setProperty('--me', INK);
-    enterPvpTurn(msg.state);
+    if (prevUnsent && prevUnsent.pitchNum === msg.state.pitchNum && msg.state.phase === 'batter_swing' && msg.state.batterIndex === msg.state.meIndex) {
+      pvpClient.sendPvp(prevUnsent.payload);
+      enterPvpTurn(msg.state, { skipBreak: true });
+    } else {
+      enterPvpTurn(msg.state, { thrown: msg.thrown, pitcherSkill: msg.pitcherSkill, turnRemainingMs: msg.turnRemainingMs, skipBreak: true });
+    }
+  } else if (msg.type === 'pvp_sync' && pvp) {
+    pvp.state = msg.state;
+    skillArmed = null;
+    setPvpTimer(msg);
+    enterPvpTurn(msg.state, { thrown: msg.thrown, pitcherSkill: msg.pitcherSkill, turnRemainingMs: msg.turnRemainingMs, skipBreak: true });
   } else if (msg.type === 'pitch_thrown' && pvp) {
     pvp.state = msg.state;
-    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 9000; }
-    syncPvpGame(msg.state);
-    showSpeed(msg.thrown);
-    if (msg.pitcherSkill) showCutIn(msg.pitcherSkill);
+    setPvpTimer(msg);
     const meBatting = msg.state.batterIndex === msg.state.meIndex;
     if (meBatting) {
-      pvp.wait = null;
-      cell = { x: 0, y: 0 }; grip = null; swung = null;
-      thrown = viewPitchWithSkill(msg.thrown, skillArmed);
-      cross = RELEASE + thrown.travel; t0 = now(); mode = 'pitch';
-      scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => msg.state.half.bases[b - 1])); breathe();
-      windUp(RELEASE); catcher(0.15); fly(RELEASE);
-      setPvpStatus(`${msg.state.inning}${msg.state.top ? '▲' : '▼'} · ${W.pvpYourBat}`);
-      updateSkillBtn();
+      startPvpIncomingPitch(msg.state, msg.thrown, msg.pitcherSkill, msg.turnRemainingMs);
+    } else {
+      startPvpPitcherFlight(msg.state, msg.thrown, msg.pitcherSkill);
     }
   } else if (msg.type === 'pitch_result' && pvp) {
+    const prevState = pvp.state;
+    const wasPitching = prevState.pitcherIndex === prevState.meIndex;
     pvp.state = msg.state;
-    if (msg.turnDeadline) { pvpDeadline = msg.turnDeadline; pvpDuration = msg.turnDurationMs || 15000; }
+    pvp.unsentSwing = null;
+    pvp.hiddenPitch = false;
+    if (pvp.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
+    setPvpTimer(msg);
     const ev = msg.event;
+    if (ev.switched || msg.auto) skillArmed = null;
+    pvp.pendingSwitch = !!ev.switched && msg.state.phase !== 'finished';
     if (ev.batterSkill) showCutIn(ev.batterSkill);
-    syncPvpGame(msg.state);
+    soon = null; finger = null; grip = null; later = null;
+    thrown = ev.thrown; swung = ev.swing ?? null;
+    syncPvpGame(msg.state, { keepSides: !!ev.switched });
     if (ev.play) {
       const big = ev.ball?.type === 'homer';
+      setPitcherCam(false);
       look(1); scene = direct(ev.play, 'live', over(ev.thrown)); look(eased());
-      mode = 'play'; live = true; t0 = now();
+      mode = 'play'; live = true; t0 = now(); held = 0;
       if (big) { shake = t0; setBanner(W.hrDist(Math.round(124 + Math.random() * 24)), 3.2, 1.0); sound.play.organ(); if (!calm) spawnCelebration('homer'); }
       ends = Math.min(ev.walk ? 1.8 : 2.3, (scene.end - CONTACT) / HASTE);
       const hit = ev.walk ? W.walk : W.hits[ev.short];
-      word(hit || (ev.play.outs.length > 1 ? W.dp : W.out), '', !!hit);
-      if (big) sound.play.cheer(1); else sound.play.crack(hit ? .7 : .2);
+      const runsDelta = ev.runsDelta ?? 0;
+      const good = wasPitching ? !hit && !runsDelta : !!hit || runsDelta > 0;
+      const headline = !hit ? (ev.play.outs.length > 1 ? W.dp : W.out) : (!wasPitching ? hit : big ? W.HRagainst : W.hit(hit));
+      const sub = runsDelta ? (wasPitching ? W.lost(runsDelta) : W.scored(runsDelta)) : '';
+      word(headline, sub, good);
+      if (ev.walk) sound.play.glove();
+      else if (big) { sound.play.crack(1); sound.play.cheer(1); }
+      else if (hit) { sound.play.crack(.7); if (good) sound.play.cheer(.4); }
+      else { sound.play.crack(.2); sound.play.glove(); if (wasPitching) sound.play.cheer(.3); }
     } else {
-      mode = 'gone'; t0 = now(); ends = 1.1;
-      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', ev.out);
+      live = false; shot = 0; look(0); mode = 'gone'; t0 = now(); ends = ev.out ? 1.25 : 0.95;
+      const basesForScene = ev.switched ? prevState.half.bases : msg.state.half.bases;
+      scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => basesForScene[b - 1])); breathe();
+      if (ev.swing) swing(scene, 0.16, over(ev.swing));
+      if (ev.ball?.type === 'foul') {
+        const contactSpot = over(ev.thrown);
+        scene.fly(0, 0.16, contactSpot.to, { trail: false, high: contactSpot.high, arc: 0.4 });
+        const a = ev.ball.turn * Math.PI / 180;
+        scene.fly(0.16, 0.85, [Math.sin(a) * 190, Math.cos(a) * 190], { arc: 60, leaves: true });
+        scene.gone = 0.85;
+        sound.play.crack(0);
+      } else {
+        if (ev.swing) sound.play.whiff();
+        sound.play.glove(0.1);
+      }
+      if (ev.out) {
+        scene.players.B.pose(0.2, 0.5, { lean: .25, bend: .5, tall: .9 });
+        if (wasPitching) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
+      }
+      const good = ev.ball?.type === 'ball' ? !wasPitching : (wasPitching && ev.ball?.type !== 'foul');
+      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', good);
     }
+    updateSkillBtn();
   } else if (msg.type === 'pvp_emote' && pvp) {
     const sender = pvp.state.players.find((p) => p.uid === msg.fromUid);
     showEmote(sender?.nickname || '?', msg.id);
   } else if (msg.type === 'opponent_disconnected' && pvp) {
     setPvpStatus(W.pvpOppDC);
   } else if (msg.type === 'opponent_reconnected' && pvp) {
-    enterPvpTurn(pvp.state);
-  } else if (msg.type === 'match_end' && pvp) {
-    const st = msg.state, meIdx = st.meIndex, oppIdx = meIdx === 0 ? 1 : 0;
-    const won = st.winnerIndex === meIdx;
-    const opp = st.players[oppIdx];
-    const card = $('card');
-    mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; $('pvp-status').hidden = true; $('skill-btn').hidden = true; $('emote-bar').hidden = true;
-    document.body.classList.remove('live');
-    card.querySelector('h2').textContent = won ? W.win : W.lose;
-    $('line').textContent = `${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}`;
-    $('say').textContent = st.endReason === 'forfeit' && won ? W.pvpForfeit : '';
-    let eloText = '';
-    if (msg.elo) {
-      const myDelta = won ? msg.elo.gain : -msg.elo.loss;
-      const myMmr = won ? msg.elo.winnerMmr : msg.elo.loserMmr;
-      eloText = W.mmrChange(myDelta, myMmr);
+    setPvpStatus(pvpStatusFor(pvp.state));
+  } else if (msg.type === 'ws_closed' && pvp) {
+    // Code 4000 means replaced by another tab of the same account — do NOT enter a reconnect ping-pong loop!
+    if (msg.code === 4000) {
+      clearPvpTimers();
+      pvp = null; pvpDeadline = 0;
+      $('pvp-status').hidden = true; $('emote-bar').hidden = true; $('skill-btn').hidden = true;
+      menu();
+      return;
     }
-    $('tip').textContent = eloText;
-    $('gain').textContent = W.earned(won ? 30 : 10);
-    lastShareText = `⚾ ${W.title} · ${st.mode === 'ranked' ? W.rankedTab : '1:1 PvP'}\n${won ? '🏆' : '🔥'} ${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}${eloText ? ' · ' + eloText : ''}\nhttps://last-licks-kr-26.web.app`;
-    $('keys').textContent = '';
-    $('more').textContent = W.pvpBtn;
-    $('more').onclick = () => { if (seen()) { menu(); panel.showPvp(); } };
-    card.classList.toggle('won', won);
-    card.hidden = false; $('more').focus();
-    won ? sound.play.cheer(1) : sound.play.over();
-    net.initNet().then(() => { const u = net.getState().user; if (u?.records) saveRecords(u.records); }).catch(() => {});
+    if (!msg.intentional && pvp.state.phase !== 'finished') {
+      setPvpStatus(W.pvpReconnecting);
+      schedulePvpReconnect();
+    }
+  } else if (msg.type === 'match_end' && pvp) {
+    // Let walk-off HR / final pitch animations finish before popping the result card (forfeit shows immediately)
+    if ((mode === 'play' || mode === 'gone') && msg.state.endReason !== 'forfeit') {
+      pvp.pendingEnd = msg;
+    } else {
+      showPvpEndCard(msg);
+    }
   }
 });
 
@@ -555,21 +809,21 @@ let last = 0;
 const eased = () => shot * shot * (3 - 2 * shot);
 /** What the zone shows now. Previews (incoming pitch ring & batter guess band) are ONLY shown in casual 'match' mode; challenges & PvP are pure skill with no previews. */
 function plate(s) {
-  if (['menu', 'break', 'pvp_wait'].includes(mode) || shot > .5) return null;
-  const alpha = 1 - 2 * shot, way = mode === 'pitch' ? (s - RELEASE) / thrown?.travel : 1;
+  if (!g || ['menu', 'break', 'pvp_wait'].includes(mode) || shot > .5) return null;
+  const alpha = 1 - 2 * shot, way = mode === 'pitch' && thrown?.travel ? (s - RELEASE) / thrown.travel : 1;
   const isPro = g.mode !== 'match';
   const effectiveTurns = thrown?.turns ?? bot.TURNS;
   if (!g.top) {
     const showRing = !isPro || skillArmed === 'hawk' || thrown?.hawk;
-    const ball = !showRing ? null : way < thrown.shows ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
+    const ball = !showRing || !thrown ? null : way < (thrown.shows ?? 0) ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
     return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball };
   }
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
   const hideGuess = isPro && !came && !live;
   return {
     alpha,
-    bat: hideGuess || (want.hides && bat === want) ? null : bat,
-    hides: !isPro && want.hides && bat === want,
+    bat: hideGuess || (want?.hides && bat === want) ? null : bat,
+    hides: !isPro && !!want?.hides && bat === want,
     ball: mode === 'aim' ? cell : (isPro ? null : thrown),
     gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind },
   };
@@ -588,17 +842,18 @@ function frame() {
   if (mode === 'aim' && soon) { cell = soon; if (s >= .35) hold(s); }
   if (mode === 'hold' && s - down >= bot.FULL) release(down + bot.FULL, bot.FULL);
   const due = cross + (g?.top && swung ? swung.off : LATE);
-  if (mode === 'pitch' && s >= due) settle(due, t);
+  if (mode === 'pitch' && Number.isFinite(due) && s >= due && !(pvp && pvp.hiddenPitch)) settle(due, t);
   else if (['play', 'gone', 'break'].includes(mode) && s > ends) {
     if (pvp) enterPvpTurn(pvp.state);
     else next(t);
   }
   s = clock(t); const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());
-  const at = !live ? s : CONTACT + (s < 0 ? s * (g?.top ? 0 : .14 / held) : s * HASTE);
+  const at = !live ? s : CONTACT + (s < 0 ? (held > 0 ? s * (g?.top ? 0 : .14 / held) : 0) : s * HASTE);
   const scoreNow = g ? total(g) : { them: 0, me: 0 };
   const stadiumInfo = {
     time: t, dt, cheer, calm,
     pvp: !!pvp,
+    pvpTop: pvp?.state?.top ?? true,
     mode: g?.mode ?? 'menu',
     inning: g?.inning ?? 1,
     top: g?.top ?? true,
@@ -616,16 +871,24 @@ function frame() {
 addEventListener('resize', () => { size(); look(eased()); });
 /** The clock stands while nobody looks (single-player only; PvP stays live so multi-tab testing and online timers never freeze). */
 let away = null, woke = -9;
-const leave = () => { if (pvp) return; away ??= now(); drop(); document.body.classList.add('away'); }, back = () => { if (away === null) return; t0 += now() - away; if (later) later.at += now() - away; if (mode === 'pitch' && !g.top) t0 = Math.max(t0, now()); away = null; woke = now(); document.body.classList.remove('away'); };
+const leave = () => { if (pvp) return; away ??= now(); drop(); document.body.classList.add('away'); }, back = () => {
+  if (pvp && pvp.hiddenPitch && mode === 'pitch' && !document.hidden) {
+    pvp.hiddenPitch = false;
+    if (pvp.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
+    t0 = now();
+  }
+  if (away === null) return; t0 += now() - away; if (later) later.at += now() - away; if (mode === 'pitch' && !g.top) t0 = Math.max(t0, now()); away = null; woke = now(); document.body.classList.remove('away');
+};
 document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
-const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
+const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#panel') || e.target.closest?.('#card') || e.target.closest?.('#challenge-toast') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
 // My bat: mouse carries + click swings. On touch: one-thumb drag+release OR two-thumb (1st thumb aims, 2nd thumb taps to swing!).
 addEventListener('pointerdown', (e) => {
+  sound.resumeIfNeeded();
   if (free(e) || e.button) return;
   e.preventDefault();
   if (waking()) return;
@@ -636,6 +899,8 @@ addEventListener('pointerdown', (e) => {
     cut(t);
     return;
   }
+  // Ignore extra fingers while holding to pitch so a stray touch never yanks `grip`
+  if (mode === 'hold' && finger !== null && e.pointerId !== finger) return;
   if (mode !== 'hold') finger = e.pointerId;
   grip = null;
   if (thumb && !g.top) {
@@ -648,7 +913,7 @@ addEventListener('pointerdown', (e) => {
 });
 /** A thumb that pressed the wrong cell slides to the right one before it is lifted: more than half a cell counts. */
 function slide(e) {
-  grip ??= { x: e.clientX, y: e.clientY, bat: cell }; const by = moved({ x: 0, y: 0 }, e.clientX - grip.x, e.clientY - grip.y), to = (k) => clamp(grip.bat[k] + Math.round(by[k]), -1, 1), x = to('x'), y = to('y');
+  grip ??= { x: e.clientX, y: e.clientY, bat: cell }; const by = cellDelta(e.clientX - grip.x, e.clientY - grip.y), to = (k) => clamp(grip.bat[k] + Math.round(by[k]), -1, 1), x = to('x'), y = to('y');
   if (x !== cell.x || y !== cell.y) { thrown = cell = { x, y }; catcher(evTime(e) - t0); buzz(6); }
 }
 function carry(e) { if (!thumb) return cell = batAt(e.clientX, e.clientY); if (e.pointerId !== finger) return; grip ??= { x: e.clientX, y: e.clientY, bat: cell }; cell = moved(grip.bat, e.clientX - grip.x, e.clientY - grip.y); }
@@ -670,16 +935,25 @@ addEventListener('pointerup', (e) => {
 });
 addEventListener('pointercancel', (e) => { if (e.pointerId === finger) drop(); });
 addEventListener('contextmenu', (e) => { if (mode !== 'menu') e.preventDefault(); });
-addEventListener('touchmove', (e) => { if (mode !== 'menu' && !e.target.closest?.('#pitch-bar')) e.preventDefault(); }, { passive: false });
+addEventListener('touchmove', (e) => { if (mode !== 'menu' && !e.target.closest?.('#pitch-bar') && !e.target.closest?.('#panel')) e.preventDefault(); }, { passive: false });
 const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }, key = (e) => ['Space', 'Enter'].includes(e.code) && !free(e);
 addEventListener('keydown', (e) => {
+  sound.resumeIfNeeded();
   if (e.code === 'Escape' && mode === 'menu' && panel.isOpen()) return panel.close();
   if (e.code === 'Escape' && mode !== 'menu') return e.repeat || $('quit').click();
   if (mode === 'menu' && !$('card').hidden && e.target === document.body && ['Space', 'Enter'].includes(e.code)) return $('more').click();
-  if (mode !== 'menu' && WAYS[e.code]) { e.preventDefault(); const to = (k) => clamp(Math.round(cell[k]) + WAYS[e.code]['xy'.indexOf(k)], -1, 1); cell = { x: to('x'), y: to('y') }; }
-  if (mode !== 'menu' && e.code === 'Digit0') cell = { x: 0, y: 0 };
-  if (!key(e)) return; e.preventDefault(); if (!e.repeat && !waking()) press(e.timeStamp / 1000); });
-addEventListener('keyup', (e) => { if (key(e)) { e.preventDefault(); lift(e.timeStamp / 1000); } });
+  if (mode !== 'menu' && WAYS[e.code]) {
+    e.preventDefault();
+    const to = (k) => clamp(Math.round(cell[k]) + WAYS[e.code]['xy'.indexOf(k)], -1, 1);
+    cell = { x: to('x'), y: to('y') };
+    if (mode === 'hold' && g?.top) { thrown = cell; catcher(evTime(e) - t0); }
+  }
+  if (mode !== 'menu' && e.code === 'Digit0') {
+    cell = { x: 0, y: 0 };
+    if (mode === 'hold' && g?.top) { thrown = cell; catcher(evTime(e) - t0); }
+  }
+  if (!key(e)) return; e.preventDefault(); if (!e.repeat && !waking()) press(evTime(e)); });
+addEventListener('keyup', (e) => { if (key(e)) { e.preventDefault(); lift(evTime(e)); } });
 const label = () => { $('sound').textContent = saved.quiet ? W.soundOff : W.soundOn; }; label();
 $('sound').onclick = () => { save('quiet', saved.quiet ? 0 : 1); label(); if (saved.quiet) sound.sleep(); else sound.wake(); if (mode !== 'menu') $('sound').blur(); };
 
@@ -687,22 +961,31 @@ const panel = createPanel({
   getRecords: () => records,
   setRecords: (r) => { saveRecords(r); if (mode === 'menu') menu(); },
   onAuthChange: () => { if (mode === 'menu') refreshBar(); },
+  isInGame: () => mode !== 'menu',
 });
 $('stats-btn').onclick = () => panel.showStats();
 $('skills-btn').onclick = () => panel.showSkills();
 $('pvp-btn').onclick = () => panel.showPvp();
 $('rank-btn').onclick = () => panel.showLeaderboard();
 $('auth-btn').onclick = () => panel.showAccount();
-net.subscribe(() => { if (mode === 'menu') refreshBar(); });
+net.subscribe((st) => {
+  if (mode === 'menu') refreshBar();
+  if (st.online && st.signedIn) {
+    if (!pvpClient.isConnected()) pvpClient.connectPvp().catch(() => {});
+  } else if (pvpClient.isConnected()) {
+    pvpClient.closePvp();
+  }
+});
 const inviteRoom = new URLSearchParams(location.search).get('room');
 net.initNet().then((st) => {
   if (st.online && st.signedIn) {
-    net.syncRecords(records).then((synced) => { if (synced) { saveRecords(synced); if (mode === 'menu') menu(); } }).catch(() => {});
-    if (inviteRoom) panel.joinRoomByCode(inviteRoom);
-  } else if (inviteRoom && st.online) {
+    net.syncRecords(records).then((synced) => { if (synced) { saveRecords(mergeRecords(records, synced)); if (mode === 'menu') menu(); } }).catch(() => {});
+    if (inviteRoom && mode === 'menu') panel.joinRoomByCode(inviteRoom);
+    else pvpClient.connectPvp().catch(() => {});
+  } else if (inviteRoom && st.online && mode === 'menu') {
     panel.showPvp();
   }
 });
 
 size(); menu(); frame();
-export const peek = () => ({ mode, t: clock(now()), cross, thrown, want, swung, cell, g, shot, down, soon });        // for the browser check
+export const peek = () => ({ mode, t: clock(now()), cross, thrown, want, swung, cell, g, shot, down, soon, live, pvp });        // for the browser check

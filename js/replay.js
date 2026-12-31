@@ -8,7 +8,7 @@ import { pitch, stand } from './rules.js';
 
 export const RULES_VERSION = '2026.12.2';
 const MAX_PITCHES = 600;
-const SWING_OFF_MIN = -1.2;
+const SWING_OFF_MIN = -1.6;
 const SWING_OFF_MAX = 0.25;
 const BAT_COORD_MAX = 3.0;
 
@@ -24,7 +24,10 @@ function detectRoboticTiming(samples) {
   if (samples.length < 12) return false;
   const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
   const variance = samples.reduce((a, b) => a + (b - mean) ** 2, 0) / samples.length;
-  return Math.sqrt(variance) < 0.0005;
+  if (Math.sqrt(variance) < 0.0005) return true;
+  // Also flag inhumanly clustered near-zero timing streaks (e.g. scripted ±0.001 jitter around 0)
+  if (samples.length >= 15 && samples.every((v) => Math.abs(v) < 0.004)) return true;
+  return false;
 }
 
 /**
@@ -92,14 +95,14 @@ export function verifyChallenge({ mode, seed, inputs }) {
 
       const hold = Math.min(bot.FULL, input.hold);
       timingSamples.push(hold);
-      const kind = input.kind && input.kind in bot.ALL_KINDS ? input.kind : null;
+      const kind = typeof input.kind === 'string' && Object.hasOwn(bot.ALL_KINDS, input.kind) ? input.kind : null;
       const thrown = kind
         ? bot.thrownPower({ x: input.x, y: input.y }, kind, hold, g.left.me, rand)
         : bot.thrownAt({ x: input.x, y: input.y }, hold, g.left.me);
       const swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
       const strikesBefore = g.half.strikes;
       const r = pitch(g.half, swung, thrown, spots, { homer: thrown.slip ? 0.02 : bot.room(want.who) });
-      const cost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1);
+      const cost = (Object.hasOwn(bot.ALL_KINDS, thrown.kind) ? bot.ALL_KINDS[thrown.kind] : bot.KINDS.fast).cost * (thrown.costScale ?? 1);
       g = tire(walkOff({ ...g, half: r.half }), cost);
       past.push(bot.remember(thrown, want, strikesBefore));
       g = turn(g);

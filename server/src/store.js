@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { emptyRecords, sanitizeRecords } from '../../js/records.js';
+import { seasonKey } from '../../js/rank.js';
+import { utcDayKey } from '../../js/rng.js';
 import { defaultNickname } from './nickname.js';
 
 /** ISO week key in UTC, e.g. "2026-W53". */
@@ -82,8 +84,9 @@ function createLocalStore(filePath) {
       }
       return structuredClone(state.users[uid]);
     },
-    async updateUser(uid, patch) {
+    async updateUser(uid, patchOrFn) {
       const existing = await this.getOrCreateUser(uid);
+      const patch = typeof patchOrFn === 'function' ? patchOrFn(existing) : patchOrFn;
       const next = {
         ...existing,
         ...patch,
@@ -200,27 +203,64 @@ function createFirestoreStore(db) {
       await ref.set(doc);
       return doc;
     },
-    async updateUser(uid, patch) {
-      const existing = await this.getOrCreateUser(uid);
-      const next = {
-        ...existing,
-        ...patch,
-        records: patch.records ? sanitizeRecords(patch.records) : existing.records,
-        updatedAt: Date.now(),
-      };
-      await usersCol.doc(uid).set(next);
+    async updateUser(uid, patchOrFn) {
+      const ref = usersCol.doc(uid);
+      const { next, nickChanged } = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const existing = snap.exists ? snap.data() : {
+          uid,
+          nickname: defaultNickname(uid),
+          isGuest: false,
+          records: emptyRecords(),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        const patch = typeof patchOrFn === 'function' ? patchOrFn(existing) : patchOrFn;
+        const updated = {
+          ...existing,
+          ...patch,
+          records: patch.records ? sanitizeRecords(patch.records) : existing.records,
+          updatedAt: Date.now(),
+        };
+        tx.set(ref, updated);
+        return { next: updated, nickChanged: !!(patch.nickname && patch.nickname !== existing.nickname) };
+      });
+      if (nickChanged) {
+        const periodWeek = weekKey();
+        const periodDay = `daily:${utcDayKey()}`;
+        const curSeason = seasonKey();
+        const refs = [
+          boardCol('ranked', curSeason).doc(uid),
+          boardCol('bat', 'all').doc(uid),
+          boardCol('bat', periodWeek).doc(uid),
+          boardCol('bat', periodDay).doc(uid),
+          boardCol('pitch', 'all').doc(uid),
+          boardCol('pitch', periodWeek).doc(uid),
+          boardCol('pitch', periodDay).doc(uid),
+        ];
+        await Promise.all(refs.map((r) => r.update({ nickname: next.nickname }).catch(() => {})));
+      }
       return next;
     },
     async deleteUser(uid) {
       await usersCol.doc(uid).delete();
       const periodWeek = weekKey();
-      for (const mode of ['bat', 'pitch']) {
-        await boardCol(mode, 'all').doc(uid).delete().catch(() => {});
-        await boardCol(mode, periodWeek).doc(uid).delete().catch(() => {});
-      }
+      const periodDay = `daily:${utcDayKey()}`;
+      const curSeason = seasonKey();
+      await Promise.all([
+        boardCol('ranked', curSeason).doc(uid).delete().catch(() => {}),
+        boardCol('bat', 'all').doc(uid).delete().catch(() => {}),
+        boardCol('bat', periodWeek).doc(uid).delete().catch(() => {}),
+        boardCol('bat', periodDay).doc(uid).delete().catch(() => {}),
+        boardCol('pitch', 'all').doc(uid).delete().catch(() => {}),
+        boardCol('pitch', periodWeek).doc(uid).delete().catch(() => {}),
+        boardCol('pitch', periodDay).doc(uid).delete().catch(() => {}),
+      ]);
+      const sessSnap = await sessionsCol.where('uid', '==', uid).limit(50).get().catch(() => null);
+      if (sessSnap) await Promise.all(sessSnap.docs.map((d) => d.ref.delete().catch(() => {})));
     },
     async createSession(session) {
-      await sessionsCol.doc(session.sessionId).set(session);
+      await sessionsCol.doc(session.sessionId).set({ ...session, expiresAt: Date.now() + 2 * 60 * 60 * 1000 });
       return session;
     },
     async consumeSession(sessionId, uid) {
@@ -267,11 +307,21 @@ function createFirestoreStore(db) {
       return item;
     },
     async getMatchHistory(uid, limit = 10) {
-      const snap = await historyCol.where('uids', 'array-contains', uid).limit(limit * 3).get();
-      return snap.docs
-        .map((d) => d.data())
-        .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-        .slice(0, limit);
+      try {
+        const snap = await historyCol
+          .where('uids', 'array-contains', uid)
+          .orderBy('endedAt', 'desc')
+          .limit(limit)
+          .get();
+        return snap.docs.map((d) => d.data());
+      } catch {
+        // Fallback while composite index is building
+        const snap = await historyCol.where('uids', 'array-contains', uid).limit(limit * 3).get();
+        return snap.docs
+          .map((d) => d.data())
+          .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+          .slice(0, limit);
+      }
     },
   };
 }

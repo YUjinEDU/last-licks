@@ -1,10 +1,14 @@
 // Versioned player records, points, skills/cosmetics & ranked stats (offline-first, mergeable with server profile).
 import { START_MMR, seasonKey } from './rank.js';
 import { COSMETICS, DEFAULT_LOADOUT, DEFAULT_UNLOCKED_COSMETICS, DEFAULT_UNLOCKED_SKILLS, SKILLS, STADIUM_THEMES } from './skills.js';
+import { TEAMS } from './teams.js';
+
+const VALID_TEAM_IDS = new Set(TEAMS.map((t) => t.id));
+const VALID_MISSION_IDS = new Set(['play2', 'hit5', 'k3']);
 
 export const RECORDS_VERSION = 3;
 
-export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const todayKey = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
 export const DAILY_MISSIONS = [
   { id: 'play2', goal: 2, reward: 40, field: 'games' },
@@ -204,27 +208,27 @@ export function sanitizeRecords(raw, legacy = {}) {
   const beatenSet = new Set([
     ...(Array.isArray(src.beaten) ? src.beaten : []),
     ...(Array.isArray(legacy.beaten) ? legacy.beaten : []),
-  ].filter((x) => typeof x === 'string' && x.length <= 20));
+  ].filter((x) => typeof x === 'string' && VALID_TEAM_IDS.has(x)));
 
   const unlockedSkills = [...new Set([
     ...DEFAULT_UNLOCKED_SKILLS,
     ...(Array.isArray(src.unlockedSkills) ? src.unlockedSkills : []),
-  ].filter((id) => id in SKILLS))];
+  ].filter((id) => typeof id === 'string' && Object.hasOwn(SKILLS, id)))];
 
   const unlockedCosmetics = [...new Set([
     ...DEFAULT_UNLOCKED_COSMETICS,
     ...(Array.isArray(src.unlockedCosmetics) ? src.unlockedCosmetics : []),
-  ].filter((id) => id in COSMETICS))];
+  ].filter((id) => typeof id === 'string' && Object.hasOwn(COSMETICS, id)))];
 
-  const batLoad = src.loadout?.bat in SKILLS && SKILLS[src.loadout.bat].role === 'bat' ? src.loadout.bat : DEFAULT_LOADOUT.bat;
-  const pitchLoad = src.loadout?.pitch in SKILLS && SKILLS[src.loadout.pitch].role === 'pitch' ? src.loadout.pitch : DEFAULT_LOADOUT.pitch;
-  const batTheme = src.batTheme in COSMETICS && unlockedCosmetics.includes(src.batTheme) ? src.batTheme : 'default';
-  const unlockedStadiums = [...new Set(['day', ...(Array.isArray(src.unlockedStadiums) ? src.unlockedStadiums : [])].filter((id) => id in STADIUM_THEMES))];
-  const stadiumTheme = src.stadiumTheme in STADIUM_THEMES && unlockedStadiums.includes(src.stadiumTheme) ? src.stadiumTheme : 'day';
+  const batLoad = typeof src.loadout?.bat === 'string' && Object.hasOwn(SKILLS, src.loadout.bat) && SKILLS[src.loadout.bat].role === 'bat' && unlockedSkills.includes(src.loadout.bat) ? src.loadout.bat : DEFAULT_LOADOUT.bat;
+  const pitchLoad = typeof src.loadout?.pitch === 'string' && Object.hasOwn(SKILLS, src.loadout.pitch) && SKILLS[src.loadout.pitch].role === 'pitch' && unlockedSkills.includes(src.loadout.pitch) ? src.loadout.pitch : DEFAULT_LOADOUT.pitch;
+  const batTheme = typeof src.batTheme === 'string' && Object.hasOwn(COSMETICS, src.batTheme) && unlockedCosmetics.includes(src.batTheme) ? src.batTheme : 'default';
+  const unlockedStadiums = [...new Set(['day', ...(Array.isArray(src.unlockedStadiums) ? src.unlockedStadiums : [])].filter((id) => typeof id === 'string' && Object.hasOwn(STADIUM_THEMES, id)))];
+  const stadiumTheme = typeof src.stadiumTheme === 'string' && Object.hasOwn(STADIUM_THEMES, src.stadiumTheme) && unlockedStadiums.includes(src.stadiumTheme) ? src.stadiumTheme : 'day';
 
   const rk = src.ranked && typeof src.ranked === 'object' ? src.ranked : {};
   const ranked = {
-    mmr: Number.isFinite(rk.mmr) && rk.mmr >= 100 ? Math.round(rk.mmr) : START_MMR,
+    mmr: Number.isFinite(rk.mmr) && rk.mmr >= 100 ? Math.min(5000, Math.round(rk.mmr)) : START_MMR,
     wins: num(rk.wins, 0),
     losses: num(rk.losses, 0),
     season: typeof rk.season === 'string' && rk.season ? rk.season : seasonKey(),
@@ -238,12 +242,10 @@ export function sanitizeRecords(raw, legacy = {}) {
     hits: num(dr.hits, 0),
     homers: num(dr.homers, 0),
     strikeouts: num(dr.strikeouts, 0),
-    claimed: Array.isArray(dr.claimed) ? [...new Set(dr.claimed.filter((x) => typeof x === 'string'))] : [],
+    claimed: Array.isArray(dr.claimed) ? [...new Set(dr.claimed.filter((x) => typeof x === 'string' && VALID_MISSION_IDS.has(x)))] : [],
   };
-  const validTitles = new Set(TITLES.map((t) => t.id));
-  const title = validTitles.has(src.title) ? src.title : 'rookie';
 
-  return {
+  const built = {
     version: RECORDS_VERSION,
     games: num(src.games, d.games),
     wins: num(src.wins, d.wins),
@@ -265,15 +267,18 @@ export function sanitizeRecords(raw, legacy = {}) {
     batTheme,
     unlockedStadiums,
     stadiumTheme,
-    title,
+    title: 'rookie',
     daily,
     ranked,
     updatedAt: num(src.updatedAt, 0),
   };
+  const earnedTitles = new Set(unlockedTitles(built));
+  built.title = earnedTitles.has(src.title) ? src.title : 'rookie';
+  return built;
 }
 
 /** Merge local guest records with remote server records (monotonic max / union so no progress is lost). */
-export function mergeRecords(localRaw, remoteRaw) {
+export function mergeRecords(localRaw, remoteRaw, { serverAuthoritative = false } = {}) {
   const a = sanitizeRecords(localRaw);
   const b = sanitizeRecords(remoteRaw);
   const pitchBest = Math.max(a.pitchBest, b.pitchBest);
@@ -284,10 +289,69 @@ export function mergeRecords(localRaw, remoteRaw) {
     if (b.pitchBest === pitchBest && b.pitchBestCount > 0) candidates.push(b.pitchBestCount);
     if (candidates.length) pitchBestCount = Math.min(...candidates);
   }
-  const newer = a.updatedAt >= b.updatedAt ? a : b;
-  const ranked = (b.ranked.wins + b.ranked.losses) >= (a.ranked.wins + a.ranked.losses) ? b.ranked : a.ranked;
+  // In serverAuthoritative sync, client preference picks (loadout/themes/title) win when valid/unlocked,
+  // avoiding clock-skew reversion when client clock lags behind server clock.
+  const pref = serverAuthoritative ? a : (a.updatedAt >= b.updatedAt ? a : b);
+  let ranked;
+  if (serverAuthoritative) {
+    ranked = b.ranked;
+  } else if (a.ranked.season !== b.ranked.season) {
+    const cur = seasonKey();
+    ranked = b.ranked.season === cur ? b.ranked : a.ranked.season === cur ? a.ranked : (b.ranked.season > a.ranked.season ? b.ranked : a.ranked);
+  } else {
+    ranked = (b.ranked.wins + b.ranked.losses) >= (a.ranked.wins + a.ranked.losses) ? b.ranked : a.ranked;
+  }
 
-  return {
+  const newSkills = a.unlockedSkills.filter((id) => !b.unlockedSkills.includes(id));
+  const newCosmetics = a.unlockedCosmetics.filter((id) => !b.unlockedCosmetics.includes(id));
+  const newStadiums = a.unlockedStadiums.filter((id) => !b.unlockedStadiums.includes(id));
+  const unlockCost =
+    newSkills.reduce((s, id) => s + (SKILLS[id]?.cost ?? 0), 0) +
+    newCosmetics.reduce((s, id) => s + (COSMETICS[id]?.cost ?? 0), 0) +
+    newStadiums.reduce((s, id) => s + (STADIUM_THEMES[id]?.cost ?? 0), 0);
+
+  const deltaGames = Math.min(20, Math.max(0, a.games - b.games));
+  const deltaBeaten = a.beaten.filter((id) => !b.beaten.includes(id)).length;
+  const deltaClaims = a.daily.date === b.daily.date
+    ? a.daily.claimed.filter((id) => !b.daily.claimed.includes(id)).length
+    : a.daily.claimed.length;
+  const deltaHrK = Math.min(15, Math.max(0, a.homers - b.homers)) * 3 + Math.min(20, Math.max(0, a.strikeouts - b.strikeouts));
+  const maxAllowedGain = serverAuthoritative ? (deltaGames * 180 + deltaBeaten * 120 + deltaClaims * 50 + deltaHrK) : Infinity;
+
+  let points;
+  let unlockedSkills;
+  let unlockedCosmetics;
+  let unlockedStadiums;
+
+  if (unlockCost > 0) {
+    const grossClientPoints = a.points + unlockCost;
+    const cappedGross = Math.min(grossClientPoints, b.points + maxAllowedGain);
+    const available = Math.max(b.points, cappedGross);
+    if (available >= unlockCost) {
+      points = Math.max(0, available - unlockCost);
+      unlockedSkills = [...new Set([...b.unlockedSkills, ...newSkills])];
+      unlockedCosmetics = [...new Set([...b.unlockedCosmetics, ...newCosmetics])];
+      unlockedStadiums = [...new Set([...b.unlockedStadiums, ...newStadiums])];
+    } else {
+      points = b.points;
+      unlockedSkills = [...b.unlockedSkills];
+      unlockedCosmetics = [...b.unlockedCosmetics];
+      unlockedStadiums = [...b.unlockedStadiums];
+    }
+  } else {
+    const remoteSpentMore = !serverAuthoritative && (
+      b.unlockedSkills.some((id) => !a.unlockedSkills.includes(id)) ||
+      b.unlockedCosmetics.some((id) => !a.unlockedCosmetics.includes(id)) ||
+      b.unlockedStadiums.some((id) => !a.unlockedStadiums.includes(id))
+    );
+    const cappedClient = Math.min(a.points, b.points + maxAllowedGain);
+    points = remoteSpentMore ? b.points : Math.max(cappedClient, b.points);
+    unlockedSkills = [...new Set([...a.unlockedSkills, ...b.unlockedSkills])];
+    unlockedCosmetics = [...new Set([...a.unlockedCosmetics, ...b.unlockedCosmetics])];
+    unlockedStadiums = [...new Set([...a.unlockedStadiums, ...b.unlockedStadiums])];
+  }
+
+  return sanitizeRecords({
     version: RECORDS_VERSION,
     games: Math.max(a.games, b.games),
     wins: Math.max(a.wins, b.wins),
@@ -301,15 +365,15 @@ export function mergeRecords(localRaw, remoteRaw) {
     batBest: Math.max(a.batBest, b.batBest),
     pitchBest,
     pitchBestCount,
-    points: Math.max(a.points, b.points),
+    points,
     beaten: [...new Set([...a.beaten, ...b.beaten])],
-    unlockedSkills: [...new Set([...a.unlockedSkills, ...b.unlockedSkills])],
-    loadout: { ...newer.loadout },
-    unlockedCosmetics: [...new Set([...a.unlockedCosmetics, ...b.unlockedCosmetics])],
-    batTheme: newer.batTheme,
-    unlockedStadiums: [...new Set([...a.unlockedStadiums, ...b.unlockedStadiums])],
-    stadiumTheme: newer.stadiumTheme,
-    title: newer.title,
+    unlockedSkills,
+    loadout: { ...pref.loadout },
+    unlockedCosmetics,
+    batTheme: pref.batTheme,
+    unlockedStadiums,
+    stadiumTheme: pref.stadiumTheme,
+    title: pref.title,
     daily: a.daily.date === b.daily.date ? {
       date: a.daily.date,
       games: Math.max(a.daily.games, b.daily.games),
@@ -317,10 +381,10 @@ export function mergeRecords(localRaw, remoteRaw) {
       homers: Math.max(a.daily.homers, b.daily.homers),
       strikeouts: Math.max(a.daily.strikeouts, b.daily.strikeouts),
       claimed: [...new Set([...a.daily.claimed, ...b.daily.claimed])],
-    } : newer.daily,
+    } : pref.daily,
     ranked: { ...ranked },
-    updatedAt: Math.max(a.updatedAt, b.updatedAt, Date.now()),
-  };
+    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+  });
 }
 
 export function battingAvg(rec) {

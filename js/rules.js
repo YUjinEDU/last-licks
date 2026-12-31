@@ -24,7 +24,7 @@ export const wrong = (bat, thrown, scale = 1) => { const { x, y } = from(bat, th
 export function meet(off, bat, thrown, homer = HOMER, batScale = 1) {
   if (thrown.ball) homer = -1;                    // nobody hits a ball off the zone out of the park
   const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + thrown.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
-  if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (w.y ? FAIR : thrown.ball ? MISS / 2 : MISS)) return { type: 'miss' };
+  if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (thrown.ball ? MISS / 2 : w.y ? FAIR : MISS)) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
   if (w.y < 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
   if (w.y > 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it

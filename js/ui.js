@@ -3,41 +3,251 @@ import { W } from './lang.js';
 import * as net from './net.js';
 import * as pvpClient from './pvpClient.js';
 import { START_MMR, tierFor } from './rank.js';
-import { DAILY_MISSIONS, TITLES, battingAvg, claimDailyMission, unlockedTitles } from './records.js';
+import { DAILY_MISSIONS, TITLES, battingAvg, claimDailyMission, todayKey, unlockedTitles } from './records.js';
 import { COSMETICS, SKILLS, STADIUM_THEMES } from './skills.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function createPanel({ getRecords, setRecords, onAuthChange }) {
+export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = () => false }) {
   const panel = $('panel');
   const titleEl = $('panel-title');
   const bodyEl = $('panel-body');
   let rankMode = 'ranked';
   let rankPeriod = 'season';
+  let pvpTab = 'match'; // 'match' | 'online'
   let pvpWaiting = null; // null | { kind: 'queue' } | { kind: 'room', code }
+  let activePrep = null;
+  let prepAutoDeadline = 0;
+  let leavingPrepId = null;
+  let prepAutoInterval = null;
+  let onlineUsers = [];
+  let outgoingChallenge = null; // null | { inviteId, to }
+  let incomingChallenge = null; // null | { inviteId, from }
+  let currentView = null; // 'stats' | 'skills' | 'pvp' | 'prep' | 'profile' | 'rank' | 'account'
+  let pvpErrEl = null;
+  let onlineTabBtnEl = null;
+  let onlineListBoxEl = null;
+  let onlineListRenderFn = null;
+  let profileReqUid = null;
+  let profileStatusRefreshFn = null;
+  let pendingToastAccept = false;
 
-  const close = () => { panel.hidden = true; };
-  $('panel-close').onclick = () => {
-    if (pvpWaiting?.kind === 'queue') pvpClient.sendPvp({ type: 'queue_leave' });
-    if (pvpWaiting?.kind === 'room') pvpClient.sendPvp({ type: 'room_leave' });
-    pvpWaiting = null;
-    close();
+  const stopPrepCountdown = () => {
+    if (prepAutoInterval) { clearInterval(prepAutoInterval); prepAutoInterval = null; }
   };
 
+  function renderChallengeToast() {
+    const el = $('challenge-toast');
+    if (!el) return;
+    if (!incomingChallenge || isInGame()) {
+      el.hidden = true;
+      el.replaceChildren();
+      return;
+    }
+    const { inviteId, from } = incomingChallenge;
+    const t = tierFor(from.mmr ?? START_MMR);
+    const pill = document.createElement('span');
+    pill.className = 'tier-pill';
+    pill.style.background = t.color;
+    pill.textContent = W.tierName[t.id];
+    const b = document.createElement('b');
+    b.textContent = W.challengeIncoming(from.nickname);
+    const acc = document.createElement('button');
+    acc.type = 'button';
+    acc.className = 'acc';
+    acc.textContent = W.challengeAccept;
+    acc.onclick = () => {
+      incomingChallenge = null;
+      pendingToastAccept = true;
+      renderChallengeToast();
+      pvpClient.sendPvp({ type: 'challenge_respond', inviteId, accept: true });
+    };
+    const dec = document.createElement('button');
+    dec.type = 'button';
+    dec.className = 'dec';
+    dec.textContent = W.challengeDecline;
+    dec.onclick = () => {
+      incomingChallenge = null;
+      renderChallengeToast();
+      pvpClient.sendPvp({ type: 'challenge_respond', inviteId, accept: false });
+    };
+    el.replaceChildren(pill, b, acc, dec);
+    el.hidden = false;
+  }
+
+  const close = ({ keepWait = false, clearToast = false } = {}) => {
+    stopPrepCountdown();
+    if (clearToast && incomingChallenge) {
+      pvpClient.sendPvp({ type: 'challenge_respond', inviteId: incomingChallenge.inviteId, accept: false });
+      incomingChallenge = null;
+      renderChallengeToast();
+    }
+    const leavingPvpPanel = currentView === 'pvp' || currentView === 'prep' || clearToast;
+    if (!keepWait && leavingPvpPanel) {
+      if (pvpWaiting) {
+        if (pvpWaiting.kind === 'queue') pvpClient.sendPvp({ type: 'queue_leave' });
+        if (pvpWaiting.kind === 'room') pvpClient.sendPvp({ type: 'room_leave' });
+        pvpWaiting = null;
+      }
+      if (outgoingChallenge) {
+        pvpClient.sendPvp({ type: 'challenge_cancel', inviteId: outgoingChallenge.inviteId });
+        outgoingChallenge = null;
+      }
+      if (activePrep) {
+        leavingPrepId = activePrep.prepId;
+        pvpClient.sendPvp({ type: 'prep_leave' });
+        activePrep = null;
+        prepAutoDeadline = 0;
+      }
+    }
+    panel.hidden = true;
+    currentView = null;
+    pvpErrEl = null;
+    onlineTabBtnEl = null;
+    onlineListBoxEl = null;
+    onlineListRenderFn = null;
+    profileReqUid = null;
+    profileStatusRefreshFn = null;
+  };
+  $('panel-close').onclick = () => close();
+
+  let pendingInviteJoin = false;
+  let profileBackFn = null;
   pvpClient.onPvpMessage((msg) => {
-    if (msg.type === 'room_created') {
-      pvpWaiting = { kind: 'room', code: msg.code };
-      if (!panel.hidden) showPvp();
-    } else if (msg.type === 'queue_joined') {
-      pvpWaiting = { kind: 'queue' };
-      if (!panel.hidden) showPvp();
-    } else if (msg.type === 'room_left' || msg.type === 'queue_left' || msg.type === 'match_start' || msg.type === 'ws_closed') {
+    if (msg.type === 'online_users') {
+      onlineUsers = Array.isArray(msg.users) ? msg.users : [];
+      if (!panel.hidden && currentView === 'pvp') {
+        const myUid = net.getState().user?.uid;
+        const othersCount = onlineUsers.filter((u) => u.uid !== myUid).length;
+        if (onlineTabBtnEl) onlineTabBtnEl.textContent = W.pvpTabOnline(othersCount);
+        if (pvpTab === 'online' && onlineListRenderFn) onlineListRenderFn();
+      } else if (!panel.hidden && currentView === 'profile' && profileStatusRefreshFn) {
+        profileStatusRefreshFn();
+      }
+    } else if (msg.type === 'profile_data' && msg.profile) {
+      if (!panel.hidden && currentView === 'profile' && profileReqUid === msg.profile.uid) {
+        renderProfile(msg.profile, profileBackFn);
+      }
+    } else if (msg.type === 'challenge_sent') {
+      outgoingChallenge = { inviteId: msg.inviteId, to: msg.to };
+      if (!panel.hidden && currentView === 'pvp') showPvp({ refreshOnline: false });
+    } else if (msg.type === 'challenge_received') {
+      if (isInGame()) {
+        pvpClient.sendPvp({ type: 'challenge_respond', inviteId: msg.inviteId, accept: false });
+        return;
+      }
+      incomingChallenge = { inviteId: msg.inviteId, from: msg.from };
+      renderChallengeToast();
+    } else if (msg.type === 'challenge_cancelled') {
+      if (incomingChallenge?.inviteId === msg.inviteId) {
+        incomingChallenge = null;
+        renderChallengeToast();
+      }
+      if (outgoingChallenge?.inviteId === msg.inviteId) {
+        outgoingChallenge = null;
+        if (!panel.hidden && currentView === 'pvp') showPvp({ refreshOnline: false });
+      }
+    } else if (msg.type === 'challenge_declined') {
+      if (outgoingChallenge?.inviteId === msg.inviteId) outgoingChallenge = null;
+      if (!panel.hidden && currentView === 'pvp') {
+        showPvp({ refreshOnline: false });
+        if (pvpErrEl) pvpErrEl.textContent = W.challengeDeclined(msg.by);
+      }
+    } else if (msg.type === 'prep_start' || msg.type === 'prep_update') {
+      if (msg.type === 'prep_update' && (!activePrep || msg.prep?.prepId === leavingPrepId)) return;
+      if (msg.type === 'prep_start') {
+        leavingPrepId = null;
+        prepAutoDeadline = msg.prep?.autoRemainingMs ? Date.now() + msg.prep.autoRemainingMs : 0;
+      }
       pvpWaiting = null;
-      if (msg.type === 'match_start') close();
+      outgoingChallenge = null;
+      incomingChallenge = null;
+      pendingInviteJoin = false;
+      pendingToastAccept = false;
+      renderChallengeToast();
+      activePrep = msg.prep;
+      if (!isInGame()) showPrep(msg.prep);
+    } else if (msg.type === 'prep_cancelled' || msg.type === 'prep_left') {
+      const wasPrep = !!activePrep || currentView === 'prep';
+      activePrep = null;
+      prepAutoDeadline = 0;
+      leavingPrepId = null;
+      stopPrepCountdown();
+      if (wasPrep && msg.type === 'prep_cancelled') {
+        showPvp({ refreshOnline: false });
+        if (pvpErrEl) pvpErrEl.textContent = W.prepCancelled;
+      } else if (msg.type === 'prep_left' && currentView === 'prep') {
+        close({ keepWait: true });
+      }
+    } else if (msg.type === 'room_created') {
+      if (panel.hidden || currentView !== 'pvp') {
+        pvpClient.sendPvp({ type: 'room_leave' });
+        return;
+      }
+      pvpWaiting = { kind: 'room', code: msg.code };
+      showPvp({ refreshOnline: false });
+    } else if (msg.type === 'queue_joined') {
+      if (panel.hidden || currentView !== 'pvp') {
+        pvpClient.sendPvp({ type: 'queue_leave' });
+        return;
+      }
+      pvpWaiting = { kind: 'queue' };
+      showPvp({ refreshOnline: false });
+    } else if (msg.type === 'room_left' || msg.type === 'queue_left' || msg.type === 'match_start' || msg.type === 'match_rejoin' || msg.type === 'ws_closed') {
+      const wasWaiting = !!pvpWaiting || !!activePrep || !!outgoingChallenge;
+      pvpWaiting = null;
+      outgoingChallenge = null;
+      pendingInviteJoin = false;
+      pendingToastAccept = false;
+      if (msg.type === 'match_start' || msg.type === 'match_rejoin') {
+        activePrep = null;
+        prepAutoDeadline = 0;
+        leavingPrepId = null;
+        incomingChallenge = null;
+        renderChallengeToast();
+        close({ keepWait: true });
+      } else if (msg.type === 'ws_closed') {
+        activePrep = null;
+        prepAutoDeadline = 0;
+        onlineUsers = [];
+        incomingChallenge = null;
+        renderChallengeToast();
+        stopPrepCountdown();
+        if (!panel.hidden && currentView === 'profile' && profileBackFn) profileBackFn();
+        else if (wasWaiting && !panel.hidden && (currentView === 'pvp' || currentView === 'prep')) showPvp({ refreshOnline: false });
+      }
+    } else if (msg.type === 'error') {
+      const errMap = {
+        room_not_found: W.pvpRoomErr,
+        login_required: W.pvpNeedLogin,
+        already_in_match: W.pvpAlreadyInMatch,
+        player_busy: W.challengeBusy,
+        player_offline: W.challengeOffline,
+        invite_expired: W.challengeDeclined(''),
+      };
+      const text = errMap[msg.code] || W.rankOffline;
+      if (!panel.hidden && currentView === 'profile' && msg.code === 'not_found') {
+        if (profileBackFn) profileBackFn();
+        else close({ keepWait: true });
+        return;
+      }
+      if (pendingInviteJoin || pendingToastAccept) {
+        pendingInviteJoin = false;
+        pendingToastAccept = false;
+        showPvp({ refreshOnline: false });
+      }
+      if (pvpErrEl && !panel.hidden) pvpErrEl.textContent = text;
     }
   });
 
-  function open(title, renderFn) {
+  function open(title, renderFn, viewId = null) {
+    stopPrepCountdown();
+    currentView = viewId;
+    pvpErrEl = null;
+    onlineTabBtnEl = null;
+    onlineListBoxEl = null;
+    onlineListRenderFn = null;
+    profileStatusRefreshFn = null;
     titleEl.textContent = title;
     bodyEl.replaceChildren();
     renderFn(bodyEl);
@@ -72,15 +282,16 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       }
       root.append(grid);
 
-      // Daily Missions
+      // Daily Missions (check UTC date so stale yesterday progress never enables Claim)
       const mh = document.createElement('p');
       mh.className = 'section-h';
       mh.textContent = W.missionsTitle;
       root.append(mh);
+      const isToday = rec.daily?.date === todayKey();
       for (const m of DAILY_MISSIONS) {
-        const cur = Math.min(m.goal, rec.daily?.[m.field] ?? 0);
+        const cur = isToday ? Math.min(m.goal, rec.daily?.[m.field] ?? 0) : 0;
         const done = cur >= m.goal;
-        const claimed = rec.daily?.claimed?.includes(m.id);
+        const claimed = isToday && rec.daily?.claimed?.includes(m.id);
         const row = document.createElement('div');
         row.className = 'mission-row';
         const txt = document.createElement('span');
@@ -256,11 +467,303 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
     });
   }
 
-  function showPvp() {
+  function renderProfile(profile, onBack) {
+    const st = net.getState();
+    const myUid = st.user?.uid;
+    const t = tierFor(profile.mmr ?? START_MMR);
+    const titleLabel = profile.title && profile.title !== 'rookie' && W.titleName[profile.title] ? `[${W.titleName[profile.title]}] ` : '';
+    const liveEntry = onlineUsers.find((u) => u.uid === profile.uid);
+    const statusKey = profile.status || liveEntry?.status || 'offline';
+
+    open(W.profileTitle, (root) => {
+      const head = document.createElement('div');
+      head.className = 'profile-head';
+      const left = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = `${titleLabel}${profile.nickname}`;
+      const sm = document.createElement('small');
+      const pill = document.createElement('span');
+      pill.className = 'tier-pill';
+      pill.style.background = t.color;
+      pill.textContent = W.tierName[t.id];
+      sm.append(pill, document.createTextNode(`${profile.mmr} MMR · ${profile.rankedWins ?? 0}W ${profile.rankedLosses ?? 0}L`));
+      left.append(b, sm);
+
+      const right = document.createElement('span');
+      right.className = 'online-sub';
+      const dot = document.createElement('i');
+      const statusTxt = document.createTextNode('');
+      right.append(dot, statusTxt);
+      head.append(left, right);
+      root.append(head);
+
+      const grid = document.createElement('div');
+      grid.className = 'stat-grid';
+      const items = [
+        [W.statGames, String(profile.games ?? 0)],
+        [W.statWinLoss, `${profile.wins ?? 0} / ${profile.losses ?? 0}`],
+        [W.statAvg, profile.avg || '.000'],
+        [W.statHR, String(profile.homers ?? 0)],
+        [W.statK, String(profile.strikeouts ?? 0)],
+        [W.profileBeaten, `${profile.beatenCount ?? 0}`],
+        [W.bats, W.batBest(profile.batBest ?? 0)],
+        [W.pitches, W.pitchBest(profile.pitchBest ?? 0)],
+      ];
+      for (const [label, val] of items) {
+        const cell = document.createElement('div');
+        cell.className = 'stat-cell';
+        const s = document.createElement('small');
+        s.textContent = label;
+        const v = document.createElement('b');
+        v.textContent = val;
+        cell.append(s, v);
+        grid.append(cell);
+      }
+      root.append(grid);
+
+      if (profile.loadout) {
+        const lh = document.createElement('p');
+        lh.className = 'section-h';
+        lh.textContent = W.profileLoadout;
+        const ltxt = document.createElement('p');
+        ltxt.style.fontSize = '14px';
+        ltxt.style.fontWeight = '700';
+        const batN = W.skillName[profile.loadout.bat] || profile.loadout.bat;
+        const pitN = W.skillName[profile.loadout.pitch] || profile.loadout.pitch;
+        ltxt.textContent = `⚾ ${batN}  ·  🔥 ${pitN}`;
+        root.append(lh, ltxt);
+      }
+
+      if (profile.history?.length) {
+        const hh = document.createElement('p');
+        hh.className = 'section-h';
+        hh.textContent = W.historyTitle;
+        const ul = document.createElement('ul');
+        ul.className = 'hist-list';
+        for (const it of profile.history) {
+          const li = document.createElement('li');
+          const won = it.winnerUid === profile.uid;
+          const meP = it.players.find((p) => p.uid === profile.uid) ?? it.players[0];
+          const opP = it.players.find((p) => p.uid !== profile.uid) ?? it.players[1];
+          const l = document.createElement('span');
+          l.textContent = `${it.mode === 'ranked' ? '🏆 ' : ''}vs ${opP?.nickname || '?'}`;
+          const r = document.createElement('span');
+          r.className = won ? 'hist-win' : 'hist-loss';
+          r.textContent = `${meP?.score ?? 0}:${opP?.score ?? 0} ${won ? 'W' : 'L'}`;
+          li.append(l, r);
+          ul.append(li);
+        }
+        root.append(hh, ul);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'profile-actions';
+      if (onBack) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.textContent = W.backBtn;
+        back.onclick = () => onBack();
+        actions.append(back);
+      }
+      let chalBtn = null;
+      if (st.signedIn && myUid && profile.uid !== myUid) {
+        chalBtn = document.createElement('button');
+        chalBtn.type = 'button';
+        chalBtn.className = 'primary';
+        chalBtn.textContent = W.challengeBtn;
+        let chalBusy = false;
+        chalBtn.onclick = async () => {
+          if (chalBusy || chalBtn.disabled) return;
+          chalBusy = true;
+          try {
+            await net.syncRecords(getRecords()).catch(() => {});
+            await pvpClient.connectPvp();
+            pvpTab = 'online';
+            showPvp({ refreshOnline: false });
+            pvpClient.sendPvp({ type: 'challenge_send', toUid: profile.uid });
+          } catch {
+            chalBusy = false;
+          }
+        };
+        actions.append(chalBtn);
+      }
+      const applyLiveStatus = () => {
+        const entry = onlineUsers.find((u) => u.uid === profile.uid);
+        const curKey = entry ? entry.status : (onlineUsers.length ? 'offline' : statusKey);
+        dot.className = `status-dot ${curKey}`;
+        statusTxt.textContent = W.onlineStatus[curKey] || curKey;
+        if (chalBtn) chalBtn.disabled = curKey !== 'lobby';
+      };
+      applyLiveStatus();
+      profileStatusRefreshFn = applyLiveStatus;
+      if (actions.children.length) root.append(actions);
+    }, 'profile');
+  }
+
+  function showProfile(uid, onBack = null) {
+    profileBackFn = onBack;
+    profileReqUid = uid;
+    open(W.profileTitle, (root) => {
+      const p = document.createElement('p');
+      p.className = 'panel-msg';
+      p.textContent = '…';
+      root.append(p);
+      if (onBack) {
+        const acts = document.createElement('div');
+        acts.className = 'profile-actions';
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.textContent = W.backBtn;
+        back.onclick = () => onBack();
+        acts.append(back);
+        root.append(acts);
+      }
+    }, 'profile');
+    if (pvpClient.isConnected()) {
+      pvpClient.sendPvp({ type: 'profile_get', uid });
+    } else {
+      net.getProfile(uid).then((prof) => {
+        if (panel.hidden || currentView !== 'profile' || profileReqUid !== uid) return;
+        if (prof) renderProfile(prof, onBack);
+        else if (onBack) onBack();
+      }).catch(() => {
+        if (!panel.hidden && currentView === 'profile' && profileReqUid === uid && onBack) onBack();
+      });
+    }
+  }
+
+  function showPrep(prep) {
+    const title = prep.mode === 'ranked' ? W.prepTitleRanked : W.prepTitleFriendly;
+    open(title, (root) => {
+      const note = document.createElement('p');
+      note.className = 'prep-note';
+      if (prep.mode === 'ranked') {
+        const deadline = prepAutoDeadline || (Date.now() + (prep.autoRemainingMs ?? 12000));
+        const updateNote = () => {
+          const sec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+          note.textContent = W.prepAutoNote(sec);
+        };
+        updateNote();
+        prepAutoInterval = setInterval(updateNote, 300);
+      } else {
+        note.textContent = prep.isHost ? W.prepHostNote : W.prepGuestNote;
+      }
+      root.append(note);
+
+      // VS Player cards
+      const vs = document.createElement('div');
+      vs.className = 'prep-vs';
+      const [pHost, pGuest] = prep.players;
+      const makeCard = (p, isHostSide) => {
+        const card = document.createElement('div');
+        card.className = 'prep-card' + (p.ready ? ' ready' : '');
+        const t = tierFor(p.mmr ?? START_MMR);
+        const pill = document.createElement('span');
+        pill.className = 'tier-pill';
+        pill.style.background = t.color;
+        pill.style.alignSelf = 'center';
+        pill.style.margin = '0';
+        pill.textContent = `${W.tierName[t.id]} ${p.mmr}`;
+
+        const nm = document.createElement('b');
+        nm.textContent = `${p.nickname}${isHostSide && !prep.locked ? ` (${W.prepHostTag})` : ''}`;
+
+        const order = document.createElement('span');
+        order.className = 'prep-order';
+        if (prep.rules.firstBat === 'random') order.textContent = W.prepBatRandom;
+        else if ((prep.rules.firstBat === 'host') === isHostSide) order.textContent = W.prepBatFirst;
+        else order.textContent = W.prepPitchFirst;
+
+        const sk = document.createElement('small');
+        const batN = W.skillName[p.loadout?.bat] || p.loadout?.bat || 'hawk';
+        const pitN = W.skillName[p.loadout?.pitch] || p.loadout?.pitch || 'steel';
+        sk.textContent = prep.rules.skills ? `${batN} · ${pitN}` : W.ruleOff;
+
+        const rd = document.createElement('span');
+        rd.className = 'prep-ready-tag';
+        rd.textContent = p.ready ? W.prepReadyOn : W.prepReadyOff;
+
+        card.append(pill, nm, order, sk, rd);
+        return card;
+      };
+      const mid = document.createElement('div');
+      mid.className = 'prep-vs-mid';
+      mid.textContent = 'VS';
+      vs.append(makeCard(pHost, true), mid, makeCard(pGuest, false));
+      root.append(vs);
+
+      // Rules configurator
+      const rulesBox = document.createElement('div');
+      rulesBox.className = 'prep-rules';
+      const canEdit = prep.isHost && !prep.locked;
+      const sendRule = (patch) => pvpClient.sendPvp({ type: 'prep_rules', ...prep.rules, ...patch });
+
+      const addRuleRow = (label, options, curVal, onPick) => {
+        const row = document.createElement('div');
+        row.className = 'rule-row';
+        const sp = document.createElement('span');
+        sp.textContent = label;
+        const grp = document.createElement('div');
+        grp.className = 'rule-opts';
+        for (const [val, txt] of options) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = txt;
+          b.ariaPressed = String(curVal === val);
+          b.disabled = !canEdit;
+          if (canEdit) b.onclick = () => onPick(val);
+          grp.append(b);
+        }
+        row.append(sp, grp);
+        rulesBox.append(row);
+      };
+
+      addRuleRow(W.ruleInnings, [[1, W.ruleInningVal(1)], [3, W.ruleInningVal(3)], [5, W.ruleInningVal(5)]], prep.rules.innings, (v) => sendRule({ innings: v }));
+      addRuleRow(W.ruleFirstBat, [['random', W.ruleFirstRandom], ['host', W.ruleFirstHost], ['guest', W.ruleFirstGuest]], prep.rules.firstBat, (v) => sendRule({ firstBat: v }));
+      addRuleRow(W.ruleSkills, [[true, W.ruleOn], [false, W.ruleOff]], prep.rules.skills, (v) => sendRule({ skills: v }));
+      addRuleRow(W.ruleMercy, [[10, W.ruleMercyVal(10)], [5, W.ruleMercyVal(5)], [0, W.ruleMercyVal(0)]], prep.rules.mercy, (v) => sendRule({ mercy: v }));
+      addRuleRow(W.rulePitchSec, [[10, W.ruleSecVal(10)], [15, W.ruleSecVal(15)], [20, W.ruleSecVal(20)]], prep.rules.pitchSec, (v) => sendRule({ pitchSec: v }));
+      root.append(rulesBox);
+
+      // Actions: Ready / Leave
+      const mePlayer = prep.players.find((p) => p.uid === prep.meUid);
+      const isReady = !!mePlayer?.ready;
+      const acts = document.createElement('div');
+      acts.className = 'prep-actions';
+      const readyBtn = document.createElement('button');
+      readyBtn.type = 'button';
+      readyBtn.className = 'ready-cta' + (isReady ? ' on' : '');
+      readyBtn.textContent = isReady ? W.prepUnreadyBtn : W.prepReadyBtn;
+      readyBtn.onclick = () => pvpClient.sendPvp({ type: 'prep_ready', ready: !isReady });
+
+      const leaveBtn = document.createElement('button');
+      leaveBtn.type = 'button';
+      leaveBtn.className = 'leave-cta';
+      leaveBtn.textContent = W.prepLeaveBtn;
+      leaveBtn.onclick = () => {
+        leavingPrepId = prep.prepId;
+        activePrep = null;
+        prepAutoDeadline = 0;
+        pvpClient.sendPvp({ type: 'prep_leave' });
+        showPvp({ refreshOnline: false });
+      };
+      acts.append(readyBtn, leaveBtn);
+      root.append(acts);
+    }, 'prep');
+  }
+
+  function showPvp({ refreshOnline = true } = {}) {
+    if (activePrep) return showPrep(activePrep);
     const st = net.getState();
     const rec = getRecords();
     const mmr = rec.ranked?.mmr ?? START_MMR;
     const tier = tierFor(mmr);
+
+    // Ensure WS connected when opening PvP lobby while signed in so Online Users populate live
+    if (refreshOnline && st.online && st.signedIn) {
+      if (pvpClient.isConnected()) pvpClient.sendPvp({ type: 'online_list' });
+      else pvpClient.connectPvp().then(() => pvpClient.sendPvp({ type: 'online_list' })).catch(() => {});
+    }
 
     open(W.pvpTitle, (root) => {
       if (!st.online) {
@@ -275,6 +778,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       box.className = 'pvp-box';
       const errEl = document.createElement('p');
       errEl.className = 'auth-err';
+      pvpErrEl = errEl;
 
       // Tier badge summary
       const tierLine = document.createElement('p');
@@ -284,6 +788,41 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       pill.textContent = W.tierName[tier.id];
       tierLine.append(pill, document.createTextNode(`${mmr} MMR · ${rec.ranked?.wins ?? 0}W ${rec.ranked?.losses ?? 0}L`));
       box.append(tierLine);
+
+      // Sub-tabs: Match/Room vs Online Users
+      if (!pvpWaiting && !outgoingChallenge) {
+        const seg = document.createElement('div');
+        seg.className = 'seg';
+        const othersCount = onlineUsers.filter((u) => u.uid !== st.user?.uid).length;
+        for (const [id, label] of [['match', W.pvpTabMatch], ['online', W.pvpTabOnline(othersCount)]]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.ariaPressed = String(pvpTab === id);
+          if (id === 'online') onlineTabBtnEl = b;
+          b.onclick = () => { pvpTab = id; showPvp({ refreshOnline: false }); };
+          seg.append(b);
+        }
+        box.append(seg);
+      }
+
+      if (outgoingChallenge) {
+        const msg = document.createElement('p');
+        msg.className = 'panel-msg';
+        msg.textContent = W.challengeSent(outgoingChallenge.to?.nickname || '?');
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'pvp-cta';
+        cancel.textContent = W.cancelWait;
+        cancel.onclick = () => {
+          pvpClient.sendPvp({ type: 'challenge_cancel', inviteId: outgoingChallenge.inviteId });
+          outgoingChallenge = null;
+          showPvp();
+        };
+        box.append(msg, cancel, errEl);
+        root.append(box);
+        return;
+      }
 
       if (pvpWaiting) {
         const msg = document.createElement('p');
@@ -297,7 +836,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
           copyBtn.style.background = 'var(--ink)';
           copyBtn.textContent = W.copyInvite;
           copyBtn.onclick = async () => {
-            const url = `${location.origin}${location.pathname}?room=${pvpWaiting.code}`;
+            const isLocalNative = globalThis.Capacitor?.isNativePlatform?.() || location.origin === 'https://localhost' || location.origin === 'capacitor://localhost';
+            const baseUrl = isLocalNative ? 'https://last-licks-kr-26.web.app/' : `${location.origin}${location.pathname}`;
+            const url = `${baseUrl}?room=${pvpWaiting.code}`;
             try { await navigator.clipboard.writeText(url); copyBtn.textContent = W.inviteCopied; } catch { prompt(W.copyInvite, url); }
           };
           box.append(copyBtn);
@@ -326,19 +867,100 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         return true;
       };
 
+      let busy = false;
+      const runAction = async (fn) => {
+        if (busy) return;
+        busy = true;
+        errEl.textContent = '';
+        try {
+          if (!(await ensureConnected())) return;
+          fn();
+        } catch {
+          errEl.textContent = W.rankOffline;
+        } finally {
+          busy = false;
+        }
+      };
+
+      // Online Users Tab (in-place list container so online_users updates preserve scroll & error messages)
+      if (pvpTab === 'online') {
+        if (!st.signedIn) {
+          const p = document.createElement('p');
+          p.className = 'panel-msg';
+          p.textContent = W.pvpNeedLogin;
+          box.append(p, errEl);
+          root.append(box);
+          return;
+        }
+        const listHost = document.createElement('div');
+        onlineListBoxEl = listHost;
+        const renderOnlineList = () => {
+          const prevScroll = listHost.firstChild?.scrollTop ?? 0;
+          const myUid = net.getState().user?.uid;
+          const others = onlineUsers.filter((u) => u.uid !== myUid);
+          if (!others.length) {
+            const p = document.createElement('p');
+            p.className = 'panel-msg';
+            p.textContent = W.onlineEmpty;
+            listHost.replaceChildren(p);
+            return;
+          }
+          const ul = document.createElement('ul');
+          ul.className = 'online-list';
+          for (const u of others) {
+            const li = document.createElement('li');
+            li.className = 'online-item';
+            const info = document.createElement('div');
+            info.className = 'online-info';
+            const nm = document.createElement('div');
+            nm.className = 'online-name';
+            const ut = tierFor(u.mmr ?? START_MMR);
+            const up = document.createElement('span');
+            up.className = 'tier-pill';
+            up.style.background = ut.color;
+            up.textContent = W.tierName[ut.id];
+            const tTag = u.title && u.title !== 'rookie' && W.titleName[u.title] ? `[${W.titleName[u.title]}] ` : '';
+            nm.append(up, document.createTextNode(`${tTag}${u.nickname}`));
+
+            const sub = document.createElement('div');
+            sub.className = 'online-sub';
+            const dot = document.createElement('i');
+            dot.className = `status-dot ${u.status}`;
+            sub.append(dot, document.createTextNode(`${W.onlineStatus[u.status] || u.status} · ${u.mmr} MMR`));
+            info.append(nm, sub);
+
+            const acts = document.createElement('div');
+            acts.className = 'online-acts';
+            const profBtn = document.createElement('button');
+            profBtn.type = 'button';
+            profBtn.textContent = W.profileBtn;
+            profBtn.onclick = () => showProfile(u.uid, () => showPvp({ refreshOnline: false }));
+            const chalBtn = document.createElement('button');
+            chalBtn.type = 'button';
+            chalBtn.className = 'go';
+            chalBtn.textContent = W.challengeBtn;
+            chalBtn.disabled = u.status !== 'lobby';
+            chalBtn.onclick = () => runAction(() => pvpClient.sendPvp({ type: 'challenge_send', toUid: u.uid }));
+            acts.append(profBtn, chalBtn);
+
+            li.append(info, acts);
+            ul.append(li);
+          }
+          listHost.replaceChildren(ul);
+          if (prevScroll) ul.scrollTop = prevScroll;
+        };
+        onlineListRenderFn = renderOnlineList;
+        renderOnlineList();
+        box.append(listHost, errEl);
+        root.append(box);
+        return;
+      }
+
       const rankedBtn = document.createElement('button');
       rankedBtn.type = 'button';
       rankedBtn.className = 'pvp-cta';
       rankedBtn.innerHTML = `${W.rankedBtn}<small>${W.rankedDesc}</small>`;
-      rankedBtn.onclick = async () => {
-        errEl.textContent = '';
-        try {
-          if (!(await ensureConnected())) return;
-          pvpClient.sendPvp({ type: 'queue_join' });
-        } catch {
-          errEl.textContent = W.rankOffline;
-        }
-      };
+      rankedBtn.onclick = () => runAction(() => pvpClient.sendPvp({ type: 'queue_join' }));
 
       const fh = document.createElement('p');
       fh.className = 'section-h';
@@ -349,15 +971,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       createBtn.className = 'pvp-cta';
       createBtn.style.background = 'var(--ink)';
       createBtn.textContent = W.createRoom;
-      createBtn.onclick = async () => {
-        errEl.textContent = '';
-        try {
-          if (!(await ensureConnected())) return;
-          pvpClient.sendPvp({ type: 'room_create' });
-        } catch {
-          errEl.textContent = W.rankOffline;
-        }
-      };
+      createBtn.onclick = () => runAction(() => pvpClient.sendPvp({ type: 'room_create' }));
 
       const joinRow = document.createElement('div');
       joinRow.className = 'pvp-row';
@@ -367,16 +981,10 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
       joinBtn.textContent = W.joinRoom;
-      joinBtn.onclick = async () => {
-        errEl.textContent = '';
+      joinBtn.onclick = () => {
         const code = codeInput.value.trim().toUpperCase();
         if (code.length < 4) { errEl.textContent = W.pvpRoomErr; return; }
-        try {
-          if (!(await ensureConnected())) return;
-          pvpClient.sendPvp({ type: 'room_join', code });
-        } catch {
-          errEl.textContent = W.rankOffline;
-        }
+        runAction(() => pvpClient.sendPvp({ type: 'room_join', code }));
       };
       joinRow.append(codeInput, joinBtn);
 
@@ -425,7 +1033,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       }
 
       root.append(box);
-    });
+    }, 'pvp');
   }
 
   function showLeaderboard() {
@@ -491,6 +1099,10 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         ol.className = 'rank-list';
         for (const e of data.entries) {
           const li = document.createElement('li');
+          if (e.uid) {
+            li.className = 'clickable';
+            li.onclick = () => showProfile(e.uid, () => showLeaderboard());
+          }
           const rk = document.createElement('span');
           rk.className = 'rk';
           rk.textContent = `#${e.rank}`;
@@ -556,7 +1168,11 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
         loginBtn.type = 'button';
         loginBtn.className = 'primary';
         loginBtn.textContent = st.authMode === 'firebase' ? W.signInGoogle : W.signInDev;
+        let authBusy = false;
         loginBtn.onclick = async () => {
+          if (authBusy) return;
+          authBusy = true;
+          loginBtn.disabled = true;
           errEl.textContent = '';
           try {
             await net.signIn({ nickname: nickInput.value.trim() });
@@ -566,6 +1182,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
             showAccount();
           } catch (e) {
             errEl.textContent = e.message?.includes('nickname') ? W.nickError : W.rankOffline;
+          } finally {
+            authBusy = false;
+            loginBtn.disabled = false;
           }
         };
         actions.append(loginBtn);
@@ -584,18 +1203,24 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       const actions = document.createElement('div');
       actions.className = 'auth-actions';
 
+      let acctBusy = false;
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
       saveBtn.className = 'primary';
       saveBtn.textContent = W.saveBtn;
       saveBtn.onclick = async () => {
+        if (acctBusy) return;
+        acctBusy = true;
         errEl.textContent = '';
         try {
           await net.updateNickname(nickInput.value.trim());
+          pvpClient.sendPvp({ type: 'profile_refresh' });
           onAuthChange?.();
           close();
         } catch {
           errEl.textContent = W.nickError;
+        } finally {
+          acctBusy = false;
         }
       };
 
@@ -603,9 +1228,19 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       outBtn.type = 'button';
       outBtn.textContent = W.signOutBtn;
       outBtn.onclick = async () => {
-        await net.signOut();
-        onAuthChange?.();
-        close();
+        if (acctBusy) return;
+        acctBusy = true;
+        try {
+          pvpWaiting = null;
+          pvpClient.closePvp();
+          await net.signOut();
+          onAuthChange?.();
+          close();
+        } catch {
+          errEl.textContent = W.rankOffline;
+        } finally {
+          acctBusy = false;
+        }
       };
 
       const delBtn = document.createElement('button');
@@ -613,10 +1248,21 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
       delBtn.className = 'danger';
       delBtn.textContent = W.deleteBtn;
       delBtn.onclick = async () => {
+        if (acctBusy) return;
         if (!confirm(W.deleteConfirm)) return;
-        await net.deleteAccount();
-        onAuthChange?.();
-        close();
+        acctBusy = true;
+        errEl.textContent = '';
+        try {
+          pvpWaiting = null;
+          pvpClient.closePvp();
+          await net.deleteAccount();
+          onAuthChange?.();
+          close();
+        } catch {
+          errEl.textContent = W.rankOffline;
+        } finally {
+          acctBusy = false;
+        }
       };
 
       actions.append(saveBtn, outBtn, delBtn);
@@ -636,11 +1282,13 @@ export function createPanel({ getRecords, setRecords, onAuthChange }) {
     try {
       await net.syncRecords(getRecords()).catch(() => {});
       await pvpClient.connectPvp();
+      pendingInviteJoin = true;
       pvpClient.sendPvp({ type: 'room_join', code: clean });
     } catch {
+      pendingInviteJoin = false;
       showPvp();
     }
   }
 
-  return { showStats, showSkills, showPvp, showLeaderboard, showAccount, joinRoomByCode, close, isOpen: () => !panel.hidden };
+  return { showStats, showSkills, showPvp, showLeaderboard, showAccount, showProfile, joinRoomByCode, close, isOpen: () => !panel.hidden };
 }

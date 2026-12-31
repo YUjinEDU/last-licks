@@ -32,11 +32,29 @@ const auth = await createAuth({ mode: AUTH_MODE });
 const store = await createStore({ mode: STORAGE_MODE, filePath: DATA_FILE });
 const apiHandler = createApp({ auth, store, corsOrigin: CORS_ORIGIN });
 
+const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
+const ALLOWED_FILES = new Set(['index.html', 'privacy.html', 'style.css']);
+const ALLOWED_DIRS = new Set(['js', 'fonts', 'media']);
+
 function serveStatic(req, res) {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  let rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  let rel;
+  try {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  } catch {
+    res.writeHead(400);
+    return res.end('Bad Request');
+  }
   const full = path.resolve(ROOT, '.' + rel);
-  if (!full.startsWith(ROOT) || rel.startsWith('/server') || rel.startsWith('/.')) {
+  if (!full.startsWith(ROOT_PREFIX)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  const relFromRoot = path.relative(ROOT, full);
+  const parts = relFromRoot.split(path.sep);
+  const top = (parts[0] || '').toLowerCase();
+  const allowed = parts.length === 1 ? ALLOWED_FILES.has(top) : ALLOWED_DIRS.has(top);
+  if (!allowed || parts.some((p) => p.startsWith('.'))) {
     res.writeHead(403);
     return res.end('Forbidden');
   }
@@ -46,7 +64,9 @@ function serveStatic(req, res) {
   }
   const ext = path.extname(full).toLowerCase();
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-  fs.createReadStream(full).pipe(res);
+  const stream = fs.createReadStream(full);
+  stream.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  stream.pipe(res);
 }
 
 const server = http.createServer((req, res) => {

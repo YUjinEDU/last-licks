@@ -199,7 +199,8 @@ export class Scene {
       const pts = Array.from({ length: 14 }, (_, k) => this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 13 * 0.999, Math.max(f.t0, t))).xy);
       out.push({ id: 'trail' + i, tint: f.tint, d: 'M' + pts.map(p => p.map(n).join(' ')).join('L'), width: f.tint ? 6 : 4.5, opacity: t >= f.t0 ? (f.tint ? 0.85 : 0.65) : 0 });
     }
-    const drawn = FAR_TO_NEAR.filter(id => this.players[id]).map(id => [id, this.players[id], this.players[id].drawn(t, ball.xy)]);
+    const orderIds = cam.reverse ? [...FAR_TO_NEAR].reverse() : FAR_TO_NEAR;
+    const drawn = orderIds.filter(id => this.players[id]).map(id => [id, this.players[id], this.players[id].drawn(t, ball.xy)]);
     for (const [id, p, d] of drawn) {
       const r = d.size * (0.27 - Math.min(0.12, d.up * 0.4)), f = current(p.fades, t);
       out.push({ id: 'shadow' + id, d: `M${n(d.x - r)} ${n(d.y)}L${n(d.x + r)} ${n(d.y)}`, width: d.size * 0.1, opacity: 0.17 * mix(f.from, f.to, clamp((t - f.t0) / (f.t1 - f.t0))) });

@@ -18,6 +18,21 @@ const notify = () => { for (const fn of listeners) fn(getState()); };
 
 export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const getToken = () => state.token;
+export async function refreshToken(forceRefresh = false) {
+  try {
+    const nativeAuth = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+    if (state.authMode === 'firebase' && nativeAuth) {
+      const { token } = await nativeAuth.getIdToken({ forceRefresh });
+      if (token) { state.token = token; try { localStorage.setItem(TOKEN_KEY, token); } catch {} }
+      return state.token;
+    }
+    if (state.authMode === 'firebase' && state.fbAuth?.auth?.currentUser) {
+      const token = await state.fbAuth.auth.currentUser.getIdToken(forceRefresh);
+      if (token) { state.token = token; try { localStorage.setItem(TOKEN_KEY, token); } catch {} }
+    }
+  } catch {}
+  return state.token;
+}
 export const getState = () => ({
   online: state.online,
   authMode: state.authMode,
@@ -35,7 +50,7 @@ function saveSession(token, user) {
   notify();
 }
 
-async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
+async function api(path, { method = 'GET', body, timeoutMs = 4500, _retried = false } = {}) {
   if (CONFIG.apiBase === null) throw new Error('offline');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -50,6 +65,13 @@ async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
       signal: controller.signal,
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && !_retried && state.token && state.authMode === 'firebase') {
+      const prevTok = state.token;
+      const freshTok = await refreshToken(true);
+      if (freshTok && freshTok !== prevTok) {
+        return api(path, { method, body, timeoutMs, _retried: true });
+      }
+    }
     if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { status: res.status, data });
     return data;
   } finally {
@@ -58,6 +80,10 @@ async function api(path, { method = 'GET', body, timeoutMs = 4500 } = {}) {
 }
 
 async function initFirebase() {
+  if (state.fbAuth) return;
+  // On Capacitor native Android/iOS with native FirebaseAuth plugin, do not run Web SDK onIdTokenChanged (which fires null and wipes native tokens)
+  const nativeAuth = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+  if (nativeAuth) return;
   let fbCfg = CONFIG.firebase;
   if (!fbCfg && CONFIG.firebaseInitUrl) {
     try {
@@ -110,7 +136,10 @@ export async function initNet() {
     const health = await api('/api/health', { timeoutMs: 2500 });
     state.online = !!health.ok;
     state.authMode = health.authMode || 'dev';
-    if (state.authMode === 'firebase') await initFirebase();
+    if (state.authMode === 'firebase') {
+      await initFirebase();
+      if (state.token) await refreshToken(false);
+    }
     if (state.token) {
       try {
         const { user } = await api('/api/me');
@@ -156,6 +185,8 @@ export async function signIn({ nickname } = {}) {
 }
 
 export async function signOut() {
+  const nativeAuth = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+  if (nativeAuth) await nativeAuth.signOut().catch(() => {});
   if (state.fbAuth) await state.fbAuth.signOut(state.fbAuth.auth).catch(() => {});
   saveSession(null, null);
 }
@@ -197,4 +228,10 @@ export async function getLeaderboard(mode, period = 'week') {
 export async function getMatchHistory(limit = 10) {
   if (!state.online || !state.token) return { items: [] };
   return api(`/api/history?limit=${limit}`);
+}
+
+export async function getProfile(uid) {
+  if (!state.online || !uid) return null;
+  const res = await api(`/api/profile/${encodeURIComponent(uid)}`);
+  return res?.profile ?? null;
 }

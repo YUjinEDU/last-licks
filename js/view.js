@@ -34,7 +34,9 @@ export function spawnCelebration(kind = 'homer') {
 }
 
 export function size() {
-  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2); tall = W / H <= .75;                    // the same line as in style.css
+  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2);
+  if (!W || !H) return;
+  tall = W / H <= .75;                    // the same line as in style.css
   g.canvas.width = W * dpr; g.canvas.height = H * dpr;
   const w = tall ? 780 : Math.max(1200, 900 * W / H), h = w * H / W, low = h - 900;
   wide = tall ? { ...CAMERAS.tall, w, h, cy: 500 + low * .5 } : { ...CAMERAS.wide, w, h, cx: w / 2, cy: 492 + low };
@@ -79,7 +81,7 @@ const spot = (px, py) => { const z = curZone(), p = cells(px, py), o = { x: z.x 
 /** The cell a point of the page belongs to. The whole screen counts, so that a thumb need not cover the ball, and for a thumb the middle is wider than it is drawn. */
 export function cellAt(px, py, thumb) { const p = spot(px, py), to = (v) => Math.abs(v) < (thumb ? .8 : .5) ? 0 : Math.sign(v); return { x: to(p.x), y: to(p.y) }; }
 /** The bat under a point of the page, and a bat that is moved along with a thumb, by so many pixels. */
-export const batAt = (px, py) => reached(spot(px, py)), moved = (bat, px, py) => { const by = cells(px, py); return reached({ x: bat.x + by.x, y: bat.y + by.y }); };
+export const batAt = (px, py) => reached(spot(px, py)), moved = (bat, px, py) => { const by = cells(px, py); return reached({ x: bat.x + by.x, y: bat.y + by.y }); }, cellDelta = (px, py) => cells(px, py);
 
 const colour = (id) => id === 'ball' ? WHITE : id.startsWith('markX') ? RED : id.startsWith('bat') && inks.batStick ? inks.batStick : /^(bodyB|bodyr|bat)/.test(id) ? inks.bat : inks.field;
 
@@ -253,7 +255,7 @@ function stadium(info) {
   // Top line: Inning & Score
   const them = info?.them ?? 0, me = info?.me ?? 0;
   const inn = info?.inning ?? 1, topHalf = info?.top ?? true;
-  const modeLabel = info?.pvp ? 'PvP' : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
+  const modeLabel = info?.pvp ? `${inn}${info?.pvpTop ? '▲' : '▼'}` : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
   g.font = `800 ${fSmall}px "National Park", Jua, sans-serif`;
   g.fillStyle = OFF;
   g.fillText(modeLabel, sx - bw * 0.31, top + bh * 0.28);
@@ -385,7 +387,7 @@ function homeGrandstand(info) {
   const fSmall = Math.max(10, bh * 0.17), fScore = Math.max(14, bh * 0.28);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const them = info?.them ?? 0, me = info?.me ?? 0, inn = info?.inning ?? 1, topHalf = info?.top ?? true;
-  const modeLabel = info?.pvp ? 'PvP' : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
+  const modeLabel = info?.pvp ? `${inn}${info?.pvpTop ? '▲' : '▼'}` : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
   g.font = `800 ${fSmall}px "National Park", Jua, sans-serif`; g.fillStyle = OFF;
   g.fillText(modeLabel, sx - bw * 0.31, topY + bh * 0.28);
   g.font = `800 ${fScore}px "National Park", Jua, sans-serif`; g.fillStyle = '#fff8dc';
@@ -467,21 +469,24 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
     // Power velocity gauge: longer hold -> faster km/h & more stamina cost, red zone at top = slip!
     const spec = ALL_KINDS[selectedKind] ?? ALL_KINDS.fast;
     const [minK, maxK] = spec.kmh ?? [135, 155];
-    const slipAt = TAP + (FULL - TAP) * Math.min(0.98, 0.93 + 0.05 * left);
+    const effectiveLeft = activeSkill === 'reliever' ? 1 : left;
+    const controlBonus = activeSkill === 'steel' || activeSkill === 'reliever' ? 0.35 : 0;
+    const noSlip = activeSkill === 'fireball' || (0.93 + 0.05 * effectiveLeft + controlBonus * 0.06) >= 1;
+    const slipAt = noSlip ? FULL : TAP + (FULL - TAP) * Math.min(0.98, 0.93 + 0.05 * effectiveLeft);
     if (activeSkill === 'steel') line(0, FULL, 42, 'rgba(56,189,248,0.45)');
     if (activeSkill === 'magic') line(0, FULL, 42, 'rgba(139,92,246,0.45)');
     if (activeSkill === 'fireball') line(0, FULL, 42, 'rgba(239,68,68,0.5)');
     line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt';
     line(TAP, TAP + (slipAt - TAP) * 0.55, 16, '#6fae62');
     line(TAP + (slipAt - TAP) * 0.55, slipAt, 16, '#f29f05');
-    line(slipAt, FULL, 16, '#e04f44');
+    if (!noSlip) line(slipAt, FULL, 16, '#e04f44');
     g.lineCap = 'round';
     if (t) line(0, Math.min(FULL, t), 9, '#fff');
     const power = Math.min(1, Math.max(0, (t - TAP) / (FULL - TAP)));
-    const liveKmh = activeSkill === 'fireball' ? 165 : Math.max(90, Math.round(minK + power * (maxK - minK) - (1 - left) * 8));
+    const liveKmh = activeSkill === 'fireball' ? 165 : Math.max(90, Math.round(minK + power * (maxK - minK) - (1 - effectiveLeft) * 8));
     const [ax, ay] = at(flat ? FULL * 0.5 : FULL * 0.55);
     say(t > TAP ? `${liveKmh} km/h` : WORDS.kinds[selectedKind] || selectedKind, ax + (flat ? 0 : 0.85 * px), ay - (flat ? 1.15 * px : 0), px, activeSkill === 'fireball' ? RED : INK, flat ? 'center' : 'left');
-    const [hx, hy] = at(FULL); say(WORDS.hangs, hx, hy + (flat ? 1.05 : -1) * px, px * .82, RED);
+    if (!noSlip) { const [hx, hy] = at(FULL); say(WORDS.hangs, hx, hy + (flat ? 1.05 : -1) * px, px * .82, RED); }
     return;
   }
 

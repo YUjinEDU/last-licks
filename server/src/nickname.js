@@ -6,7 +6,10 @@ const BLOCKED = [
 
 export function validateNickname(raw) {
   if (typeof raw !== 'string') return { ok: false, reason: 'invalid_nickname' };
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/\s+/g, ' ');
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
   if (cleaned.length < 2 || cleaned.length > 16) {
     return { ok: false, reason: 'nickname_length' };
   }

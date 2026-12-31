@@ -3,8 +3,9 @@ FROM node:22-slim
 
 WORKDIR /app
 
-COPY server/package.json ./server/
-RUN cd server && npm install --omit=dev --no-audit --no-fund
+COPY package.json ./
+COPY server/package.json server/package-lock.json ./server/
+RUN cd server && npm ci --omit=dev --no-audit --no-fund
 
 COPY js/ ./js/
 COPY server/src/ ./server/src/
@@ -15,5 +16,6 @@ ENV AUTH_MODE=firebase
 ENV STORAGE_MODE=firestore
 ENV SERVE_STATIC=0
 
+USER node
 EXPOSE 8080
 CMD ["node", "server/src/index.js"]

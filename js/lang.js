@@ -5,4 +5,6 @@ export const lang = [new URLSearchParams(location.search).get('lang'), saved, na
 document.documentElement.lang = lang; document.title = W.title;
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = W[e.dataset.t];
 try { localStorage.setItem('lang', lang); } catch {}
-const other = document.getElementById('lang'), to = lang === 'en' ? 'ko' : 'en'; other.textContent = words[to].self; other.lang = to; other.href = '?lang=' + to;
+const other = document.getElementById('lang'), to = lang === 'en' ? 'ko' : 'en';
+other.textContent = words[to].self; other.lang = to;
+const q = new URLSearchParams(location.search); q.set('lang', to); other.href = '?' + q.toString();

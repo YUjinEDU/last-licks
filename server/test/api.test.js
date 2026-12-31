@@ -89,11 +89,58 @@ test('full Phase 1 API flow: health, auth, profile, records sync, challenge repl
     const synced = await req(srv.base, '/api/records/sync', {
       method: 'POST',
       token,
-      body: { records: { games: 3, wins: 2, points: 120, beaten: ['lg', 'kia'] } },
+      body: { records: { games: 3, wins: 2, points: 120, beaten: ['seoul-red', 'gwangju'] } },
     });
     assert.equal(synced.status, 200);
     assert.equal(synced.data.user.records.points, 120);
-    assert.deepEqual(synced.data.user.records.beaten.sort(), ['kia', 'lg']);
+    assert.deepEqual(synced.data.user.records.beaten.sort(), ['gwangju', 'seoul-red']);
+
+    // 5b. Server-authoritative records sync: blocks ranked MMR forgery & deducts shop unlock cost properly
+    const forged = await req(srv.base, '/api/records/sync', {
+      method: 'POST',
+      token,
+      body: {
+        records: {
+          points: 0,
+          unlockedSkills: ['hawk', 'steel', 'longbat'], // costs 120P, user has 120P
+          ranked: { mmr: 4999, wins: 99, losses: 0 },
+        },
+      },
+    });
+    assert.equal(forged.status, 200);
+    assert.equal(forged.data.user.records.ranked.mmr, 1000); // MMR tamper rejected
+    assert.equal(forged.data.user.records.ranked.wins, 0);
+    assert.equal(forged.data.user.records.points, 0); // 120P legitimately deducted for longbat (not refunded!)
+    assert.ok(forged.data.user.records.unlockedSkills.includes('longbat'));
+
+    // Unaffordable unlock (fireball = 160P when user has 0P and 0 new games) is rejected
+    const unaffordable = await req(srv.base, '/api/records/sync', {
+      method: 'POST',
+      token,
+      body: { records: { points: 0, unlockedSkills: ['hawk', 'steel', 'longbat', 'fireball'] } },
+    });
+    assert.equal(unaffordable.status, 200);
+    assert.equal(unaffordable.data.user.records.unlockedSkills.includes('fireball'), false);
+
+    // Invalid leaderboard period (Firestore path injection) returns 400
+    const badPeriod = await req(srv.base, '/api/leaderboard?mode=bat&period=a/b');
+    assert.equal(badPeriod.status, 400);
+
+    // Non-integer limit is floored safely (no Firestore float error)
+    const floatLimit = await req(srv.base, '/api/leaderboard?mode=bat&period=week&limit=1.5');
+    assert.equal(floatLimit.status, 200);
+
+    // Malformed profile UID encoding returns 400 instead of 500
+    const badProf = await req(srv.base, '/api/profile/%ZZ');
+    assert.equal(badProf.status, 400);
+
+    // Non-object JSON body returns 400 instead of 500
+    const nullBody = await req(srv.base, '/api/me', { method: 'PATCH', token, body: null });
+    assert.equal(nullBody.status, 400);
+
+    // Zero-width Unicode bypass in nickname filter returns 400
+    const zwNick = await req(srv.base, '/api/me', { method: 'PATCH', token, body: { nickname: 'a\u200Bdmin' } });
+    assert.equal(zwNick.status, 400);
 
     // 6. Challenge start -> deterministic replay submit -> leaderboard
     const started = await req(srv.base, '/api/challenge/start', {

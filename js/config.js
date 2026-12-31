@@ -23,7 +23,7 @@ const PROD_HOST = typeof location !== 'undefined' && (location.hostname === 'las
 
 export const CONFIG = {
   apiBase: inferApiBase(),
-  wsBase: params.get('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : null),
+  wsBase: (params.get('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : '')).replace(/\/$/, '') || null,
   // Loaded dynamically from Firebase Hosting's reserved /__/firebase/init.json in production (no hardcoded API key in git).
   firebase: injected.firebase ?? null,
   firebaseInitUrl: injected.firebaseInitUrl || (PROD_HOST ? '/__/firebase/init.json' : null),

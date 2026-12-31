@@ -103,7 +103,8 @@ export function guess(b, strikes, past, rand) {
   const hides = rand() < 0.13 * (b.contact - 1) + 0.2 * past.slice(-4).filter((p) => p.far).length;
   const habit = rand() < knows ? after.at(-1) ?? (rand() < 0.5 ? last : null) : null; if (habit && !habit.slip) return { x: habit.x, y: habit.y, kind: habit.kind, hides };
   const kind = seen.length && rand() < 0.6 ? one(seen, rand).kind : rand() < 0.5 ? 'fast' : one(['slider', 'change', 'curve', 'fork'], rand);
-  return { x: one(ROWS, rand), y: one(ROWS.filter((y) => CHOICE[y].includes(kind)), rand), kind, hides };
+  const ys = ROWS.filter((y) => CHOICE[y].includes(kind));
+  return { x: one(ROWS, rand), y: one(ys.length ? ys : ROWS, rand), kind, hides };
 }
 /** How much earlier (+) or later (-) the ball comes than he waits for, s of the swing. */
 export const rushed = (thrown, want) => 0.42 * ((ALL_KINDS[want.kind] ?? KINDS.fast).travel - thrown.travel);

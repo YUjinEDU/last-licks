@@ -8,7 +8,9 @@ export function tire(g, cost) { const who = g.top ? 'me' : 'them', all = g.mode 
 const rest = ({ me, them }, by) => ({ me: Math.min(1, me + by), them: Math.min(1, them + by) });
 
 /** Runs of both sides right now, the half-inning that is being played included. */
-export const total = (g) => ({ them: g.them + (g.top ? g.half.runs : 0), me: g.me + (g.top ? 0 : g.half.runs) });
+export const total = (g) => g.mode === 'pvp'
+  ? { them: g.them, me: g.me }
+  : ({ them: g.them + (g.top ? g.half.runs : 0), me: g.me + (g.top ? 0 : g.half.runs) });
 /** The game after a play: a hit that wins the last at-bat counts only as many runs as it needs, a home run all of them. */
 export function walkOff(g) {
   const over = total(g).me - g.them - 1;

@@ -1,11 +1,15 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
   },
   "hosting": {
     "public": ".",
     "ignore": [
       "firebase.json",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "package.json",
       ".firebaserc",
       "Dockerfile",
       ".dockerignore",
@@ -16,6 +20,14 @@
       "test/**",
       "tools/**",
       "*.md"
+    ],
+    "headers": [
+      {
+        "source": "/__/firebase/init.json",
+        "headers": [
+          { "key": "Access-Control-Allow-Origin", "value": "*" }
+        ]
+      }
     ],
     "rewrites": [
       {

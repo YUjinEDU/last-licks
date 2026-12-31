@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as bot from '../js/bot.js';
-import { createPvpMatch, liveScores, submitPvpPitch, submitPvpSwing } from '../js/pvp.js';
+import { createPvpMatch, liveScores, pvpSnapshot, submitPvpPitch, submitPvpSwing } from '../js/pvp.js';
 import { claimDailyMission, emptyRecords, unlockedTitles } from '../js/records.js';
 import { START_MMR, seasonKey, tierFor, updateElo } from '../js/rank.js';
 import { HOMER, meet } from '../js/rules.js';
@@ -59,7 +59,38 @@ test('Phase 3 PvP state machine: 3-inning match, fair skills, walk-off & extra-i
   assert.equal(sRes.event.batterSkill, 'longbat');
   assert.equal(m.skillsLeft[0].bat, 0);
   assert.equal(sRes.event.ball.type, 'homer');
+  assert.equal(sRes.event.runsDelta, 1);
   assert.deepEqual(liveScores(m), [1, 0]);
+
+  // Prototype-key bypass ('toString') must be ignored in submitPvpPitch (no NaN travel/stamina)
+  const protoMatch = createPvpMatch({
+    matchId: 'm3',
+    players: [{ uid: 'p0', nickname: 'A' }, { uid: 'p1', nickname: 'B' }],
+    salt: 9,
+  });
+  const protoPitch = submitPvpPitch(protoMatch, 'p1', { x: 0, y: 0, hold: 0.5, kind: 'toString' });
+  assert.equal(protoPitch.ok, true);
+  assert.ok(Number.isFinite(protoPitch.thrown.travel));
+  assert.notEqual(protoPitch.thrown.kind, 'toString');
+
+  // Walk-off win in bottom of 3rd must not double-count half.runs in pvpSnapshot
+  const w = createPvpMatch({
+    matchId: 'm2',
+    innings: 3,
+    players: [
+      { uid: 'p0', nickname: 'Alice' },
+      { uid: 'p1', nickname: 'Bob' },
+    ],
+    salt: 7,
+  });
+  w.inning = 3;
+  w.top = false;
+  w.scores = [2, 2];
+  submitPvpPitch(w, 'p0', { x: 0, y: 0, hold: bot.MARKS[0] });
+  submitPvpSwing(w, 'p1', { swing: { off: 0, x: 0, y: 0 } });
+  assert.equal(w.phase, 'finished');
+  assert.equal(w.winnerIndex, 1);
+  assert.deepEqual(pvpSnapshot(w, 'p1').scores, [2, 3]);
 });
 
 test('Phase 4 rank & ELO: tiers, seasonKey, and rating updates', () => {
@@ -101,6 +132,14 @@ test('New pitch types, power velocity, reliever/fireball/clutch skills, daily mi
   assert.equal(fb.kmh, 165);
   assert.equal(pitchHealAmount('reliever'), 1.0);
   assert.ok(batHomerScale('clutch', { outs: 2, bases: [false, false, false] }) > 1.5);
+
+  // bot.guess() must never return undefined y after throwing twoSeam / cutter / knuckle
+  const rng = (() => { let s = 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  const pastSpecial = ['twoSeam', 'cutter', 'knuckle'].map((k) => ({ x: 0, y: 0, kind: k }));
+  for (let i = 0; i < 40; i++) {
+    const g = bot.guess({ contact: 3, power: 3 }, 1, pastSpecial, rng);
+    assert.ok([-1, 0, 1].includes(g.x) && [-1, 0, 1].includes(g.y), `invalid guess coords: ${JSON.stringify(g)}`);
+  }
 
   // Daily mission claim & titles
   const rec = { ...emptyRecords(), homers: 6, strikeouts: 18, daily: { ...emptyRecords().daily, games: 2 } };
