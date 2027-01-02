@@ -18,7 +18,7 @@
 | :---: | :---: |
 | ![Pitcher view with home grandstand, scoreboard, and 8-pitch selector](media/pitcher-view.png) | ![Slash cut-in banner when activating a skill](media/skill-cutin.png) |
 
-| 7 Fair Skills & Bat Cosmetics | Outfield Stadium & Scoreboard |
+| 8 Fair Skills & Bat Cosmetics | Outfield Stadium & Scoreboard |
 | :---: | :---: |
 | ![Skills and cosmetics customization panel](media/skills-panel.png) | ![Catcher view with outfield bleachers, pennants, and scoreboard](media/stadium-view.png) |
 
@@ -33,7 +33,7 @@
 - **Real-Time 1v1 PvP & Ranked Mode**: 3-inning matches (tie-breaker runner on 2nd in extra innings), 6-tier ELO/MMR seasons (**Bronze → Master**), matchmaking queue, 1-click friend invite links (`?room=XXXXXX`), turn timers, and 30s disconnect grace/rejoin.
 - **8 Pitch Types + Velocity Power**: Choose **4-Seam, 2-Seam, Cutter, Slider, Curve, Changeup, Splitter, or Knuckleball** (with knuckle flutter). Hold longer to throw harder (`km/h`) at higher stamina cost — fatigue degrades control.
 - **Pitcher Over-the-Shoulder View & Stadium**: Toggle between Catcher View and Pitcher Mound View with animated bleachers, ballpark pennants, live center-field/grandstand scoreboard, home run fireworks & distance (`m`), and walk-off confetti.
-- **7 Fair Arcade Skills & Cosmetics**: Batter (*Hawk Eye, Big Barrel, Clutch Hitter*) and Pitcher (*Ice Veins, Trick Pitch, Fireball 165 km/h, Reliever 100% heal*) with custom SVG badges and slash cut-ins. All skills are unlocked equally in Ranked PvP.
+- **8 Fair Arcade Skills & Cosmetics**: Batter (*Hawk Eye, Big Barrel, Clutch Hitter, Speedster*) and Pitcher (*Ice Veins, Trick Pitch, Fireball 165 km/h, Reliever 100% heal*) with custom SVG badges and slash cut-ins. All 8 skills are selectable equally in Ranked PvP.
 - **Pure Skill Challenges & Pro Rules**: Batting Challenge, Pitching Challenge (27-batter perfect game), and PvP disable pitch/bat previews and batting slow-motion for pure real-time reaction skill.
 - **Daily Missions, Titles & Match History**: Claim daily point missions, unlock titles (`Slugger`, `Doctor K`, `Champion`), and track recent PvP match history.
 
@@ -75,7 +75,7 @@ Open **`http://localhost:8080`** — serves both the game and local dev API/WebS
 
 ### Tests
 ```bash
-npm test                     # 32 unit, rules, balance, replay, skills & font tests
+npm test                     # 33 unit, rules, balance, replay, skills & font tests
 npm --prefix server test     # HTTP API & WebSocket PvP / Ranked ELO integration tests
 uv run tools/check.py chrome # Full Playwright real-browser verification
 ```

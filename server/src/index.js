@@ -27,6 +27,7 @@ const MIME = {
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 let pvpRef = null;
@@ -37,10 +38,11 @@ const apiHandler = createApp({
   store,
   corsOrigin: CORS_ORIGIN,
   onUserDeleted: (uid) => pvpRef?.purgeUser?.(uid),
+  issueWsTicket: (identity) => pvpRef?.issueWsTicket?.(identity),
 });
 
 const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
-const ALLOWED_FILES = new Set(['index.html', 'privacy.html', 'style.css']);
+const ALLOWED_FILES = new Set(['index.html', 'privacy.html', 'style.css', 'manifest.webmanifest', 'sw.js']);
 const ALLOWED_DIRS = new Set(['js', 'fonts', 'media']);
 
 function serveStatic(req, res) {
@@ -89,7 +91,7 @@ const server = http.createServer((req, res) => {
   return apiHandler(req, res);
 });
 
-pvpRef = attachPvpWs(server, { auth, store });
+pvpRef = attachPvpWs(server, { auth, store, onMatchFinalized: () => apiHandler.invalidateCache?.() });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[last-licks-server] listening on http://0.0.0.0:${PORT} (auth=${auth.mode}, storage=${store.mode}, static=${SERVE_STATIC}, ws=/ws)`);

@@ -17,6 +17,6 @@ jobs:
       - name: Run core & rules tests
         run: npm test
       - name: Install server dependencies
-        run: npm --prefix server ci || npm --prefix server install
+        run: npm --prefix server ci
       - name: Run server API & WebSocket PvP tests
         run: npm --prefix server test

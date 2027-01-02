@@ -8,7 +8,7 @@ let connectSeq = 0;
 let pingTimer = null;
 const handlers = new Set();
 
-function resolveWsUrl(token) {
+function resolveWsUrl({ ticket = null, token = null } = {}) {
   let base = CONFIG.wsBase || CONFIG.apiBase;
   if (base === null || base === undefined) return null;
   if (base === '') {
@@ -17,6 +17,7 @@ function resolveWsUrl(token) {
   } else {
     base = String(base).replace(/\/$/, '').replace(/^http/, 'ws');
   }
+  if (ticket) return `${base}/ws?ticket=${encodeURIComponent(ticket)}`;
   return `${base}/ws?token=${encodeURIComponent(token)}`;
 }
 
@@ -63,7 +64,11 @@ export function connectPvp({ forceRefresh = false } = {}) {
     if (connectSeq !== mySeq) throw new Error('ws_aborted');
     if (!token) throw new Error('login_required');
 
-    const url = resolveWsUrl(token);
+    // Prefer short-lived opaque ticket so bearer tokens never appear in WS URLs / logs
+    const ticket = await net.requestWsTicket().catch(() => null);
+    if (connectSeq !== mySeq) throw new Error('ws_aborted');
+
+    const url = resolveWsUrl({ ticket, token });
     if (!url) throw new Error('offline');
 
     return new Promise((resolve, reject) => {

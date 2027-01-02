@@ -20,7 +20,7 @@ import {
 } from '../../js/pvp.js';
 import { battingAvg } from '../../js/records.js';
 import { START_MMR, seasonKey, tierFor, updateElo } from '../../js/rank.js';
-import { COSMETICS } from '../../js/skills.js';
+import { COSMETICS, SKILLS } from '../../js/skills.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function makeRoomCode() {
@@ -37,7 +37,7 @@ function send(ws, msg) {
 
 const MAX_WS_CONNECTIONS = 1000;
 
-export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
+export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinalized = null } = {}) {
   const defaultPitchTimeoutMs = timers.pitchTimeoutMs ?? PVP_PITCH_TIMEOUT_MS;
   const hasFixedPitchTimer = timers.pitchTimeoutMs !== undefined;
   const swingTimeoutMs = timers.swingTimeoutMs ?? PVP_SWING_TIMEOUT_MS;
@@ -54,8 +54,22 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
   const pendingChallenges = new Map(); // inviteId -> { inviteId, fromUid, toUid, timer, createdAt }
   const matches = new Map(); // matchId -> { match, pitchTimeoutMs, turnTimer, turnDeadline, turnDurationMs, graceTimers }
   const launching = new Set(); // uids currently awaiting match/prep creation
+  const wsTickets = new Map(); // ticket -> { uid, isGuest, expiresAt }
+  const lastMatchByUid = new Map(); // uid -> { opponentUid, mode, rules, expiresAt }
+  const rematchWant = new Map(); // uid -> opponentUid
 
   let onlineBroadcastTimer = null;
+  let lastBroadcastPayload = '';
+
+  function issueWsTicket(identity) {
+    const now = Date.now();
+    if (wsTickets.size > 500) {
+      for (const [k, v] of wsTickets.entries()) if (now >= v.expiresAt) wsTickets.delete(k);
+    }
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    wsTickets.set(ticket, { uid: identity.uid, isGuest: !!identity.isGuest, expiresAt: now + 30_000 });
+    return { ticket, expiresInMs: 30_000 };
+  }
 
   const seasonRankedOf = (user) => {
     const cur = seasonKey();
@@ -115,12 +129,14 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       onlineBroadcastTimer = null;
       const users = onlineUsersList();
       const payload = JSON.stringify({ type: 'online_users', users });
+      if (payload === lastBroadcastPayload) return;
+      lastBroadcastPayload = payload;
       for (const c of clients.values()) {
-        if (c.ws?.readyState === 1) {
+        if (c.ws?.readyState === 1 && clientStatus(c) !== 'playing') {
           try { c.ws.send(payload); } catch {}
         }
       }
-    }, 150);
+    }, 500);
     onlineBroadcastTimer.unref?.();
   }
 
@@ -263,7 +279,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       const coin = crypto.randomInt(2);
       [batFirstUid, pitchFirstUid] = coin === 0 ? [prep.hostUid, prep.guestUid] : [prep.guestUid, prep.hostUid];
     }
-    const match = await launchMatch(batFirstUid, pitchFirstUid, prep.mode, prep.rules);
+    const loadoutOverrides = Object.fromEntries(prep.players.map((p) => [p.uid, p.loadout]));
+    const match = await launchMatch(batFirstUid, pitchFirstUid, prep.mode, prep.rules, { cachedUsers: prep.playerDocs, loadoutOverrides });
     if (!match) {
       for (const p of prep.players) {
         const c = clients.get(p.uid);
@@ -312,6 +329,7 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         hostUid,
         guestUid,
         players: [toPrepPlayer(uHost), toPrepPlayer(uGuest)],
+        playerDocs: { [hostUid]: uHost, [guestUid]: uGuest },
         rules: sanitizePvpRules(DEFAULT_PVP_RULES, { locked }),
         ready: { [hostUid]: false, [guestUid]: false },
         autoTimer: null,
@@ -369,6 +387,9 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       }
 
       if (winner && loser && match.pitchNum > 0) {
+        const exp = Date.now() + 90_000;
+        lastMatchByUid.set(winner.uid, { opponentUid: loser.uid, mode: match.mode, rules: match.rules, expiresAt: exp });
+        lastMatchByUid.set(loser.uid, { opponentUid: winner.uid, mode: match.mode, rules: match.rules, expiresAt: exp });
         try {
           const curSeason = seasonKey();
           const wBonus = 30;
@@ -408,6 +429,7 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           }
           applyUserMeta(clients.get(winner.uid), savedW);
           applyUserMeta(clients.get(loser.uid), savedL);
+          try { onMatchFinalized?.(); } catch {}
         } catch (e) {
           console.error('[ws finalize store]', e);
         }
@@ -477,12 +499,15 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
     }
   }
 
-  async function launchMatch(uidA, uidB, mode, rules = null) {
+  async function launchMatch(uidA, uidB, mode, rules = null, { cachedUsers = null, loadoutOverrides = null } = {}) {
     if (launching.has(uidA) || launching.has(uidB)) return null;
     launching.add(uidA);
     launching.add(uidB);
     try {
-      const [uA, uB] = await Promise.all([store.getOrCreateUser(uidA), store.getOrCreateUser(uidB)]);
+      const [uA, uB] = await Promise.all([
+        cachedUsers?.[uidA] ?? store.getOrCreateUser(uidA),
+        cachedUsers?.[uidB] ?? store.getOrCreateUser(uidB),
+      ]);
       // If either player disconnected during async user load, abort cleanly instead of creating an orphaned match
       const cA = clients.get(uidA);
       const cB = clients.get(uidB);
@@ -498,7 +523,7 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         uid: u.uid,
         nickname: u.nickname,
         mmr: seasonMmrOf(u),
-        loadout: u.records?.loadout ?? { bat: 'hawk', pitch: 'steel' },
+        loadout: loadoutOverrides?.[u.uid] ?? u.records?.loadout ?? { bat: 'hawk', pitch: 'steel' },
         batColor: COSMETICS[u.records?.batTheme]?.color ?? null,
       });
       const cleanRules = sanitizePvpRules(rules || DEFAULT_PVP_RULES, { locked: mode === 'ranked' });
@@ -602,6 +627,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
   // Keepalive ping/pong & stale room pruning
   const heartbeatInterval = setInterval(() => {
     const nowMs = Date.now();
+    for (const [k, v] of wsTickets.entries()) if (nowMs >= v.expiresAt) wsTickets.delete(k);
+    for (const [k, v] of lastMatchByUid.entries()) if (nowMs >= v.expiresAt) { lastMatchByUid.delete(k); rematchWant.delete(k); }
     let prunedRoom = false;
     for (const [code, room] of waitingRooms.entries()) {
       if (nowMs - room.createdAt > 30 * 60 * 1000) {
@@ -638,8 +665,18 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         socket.destroy();
         return;
       }
-      const token = url.searchParams.get('token');
-      const identity = await auth.verifyToken(token, { checkRevoked: true });
+      const ticket = url.searchParams.get('ticket');
+      let identity = null;
+      if (ticket) {
+        const rec = wsTickets.get(ticket);
+        wsTickets.delete(ticket);
+        if (rec && Date.now() < rec.expiresAt) {
+          identity = { uid: rec.uid, isGuest: rec.isGuest };
+        }
+      } else {
+        const token = url.searchParams.get('token');
+        identity = await auth.verifyToken(token, { checkRevoked: false });
+      }
       if (!identity) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
@@ -741,6 +778,12 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
 
     ws.on('message', async (raw) => {
       ws.isAlive = true;
+      const nowTick = Date.now();
+      if (!client.msgWinStart || nowTick - client.msgWinStart >= 1000) {
+        client.msgWinStart = nowTick;
+        client.msgWinCount = 0;
+      }
+      if (++client.msgWinCount > 30) return;
       let msg;
       try { msg = JSON.parse(String(raw)); } catch { return; }
       if (!msg || typeof msg !== 'object') return;
@@ -878,6 +921,43 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           prep.ready[prep.hostUid] = false;
           prep.ready[prep.guestUid] = false;
           broadcastPrep(prep, 'prep_update');
+          return;
+        }
+
+        if (msg.type === 'prep_loadout' && client.prepId) {
+          const prep = prepRooms.get(client.prepId);
+          if (!prep || (prep.mode !== 'ranked' && !prep.rules.skills)) return;
+          const p = prep.players.find((pl) => pl.uid === uid);
+          if (!p) return;
+          // Fair Ranked/PvP: ANY valid skill in SKILLS is selectable regardless of solo point unlocks!
+          const next = { ...p.loadout };
+          if (typeof msg.bat === 'string' && Object.hasOwn(SKILLS, msg.bat) && SKILLS[msg.bat].role === 'bat') next.bat = msg.bat;
+          if (typeof msg.pitch === 'string' && Object.hasOwn(SKILLS, msg.pitch) && SKILLS[msg.pitch].role === 'pitch') next.pitch = msg.pitch;
+          p.loadout = next;
+          broadcastPrep(prep, 'prep_update');
+          return;
+        }
+
+        if (msg.type === 'rematch_request') {
+          const last = lastMatchByUid.get(uid);
+          if (!last || Date.now() >= last.expiresAt) return send(ws, { type: 'error', code: 'player_offline' });
+          const oppUid = last.opponentUid;
+          const opp = clients.get(oppUid);
+          if (!opp || opp.ws.readyState !== 1) return send(ws, { type: 'error', code: 'player_offline' });
+          if (launching.has(uid) || launching.has(oppUid) || clientStatus(client) !== 'lobby' || clientStatus(opp) !== 'lobby') {
+            return send(ws, { type: 'error', code: 'player_busy' });
+          }
+          if (rematchWant.get(oppUid) === uid) {
+            rematchWant.delete(uid);
+            rematchWant.delete(oppUid);
+            lastMatchByUid.delete(uid);
+            lastMatchByUid.delete(oppUid);
+            await openPrepRoom(oppUid, uid, last.mode);
+          } else {
+            rematchWant.set(uid, oppUid);
+            send(ws, { type: 'rematch_waiting' });
+            send(opp.ws, { type: 'rematch_requested', fromUid: uid, nickname: client.nickname || 'Player' });
+          }
           return;
         }
 
@@ -1068,6 +1148,7 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
 
   return {
     wss,
+    issueWsTicket,
     purgeUser(uid) {
       rankedQueue.delete(uid);
       cancelChallengesInvolving(uid, 'disconnected');

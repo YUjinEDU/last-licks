@@ -14,7 +14,7 @@ import { COSMETICS, SKILLS, batHomerScale, batSizeScale, isTakeConsumable, pitch
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellAt, cellDelta, draw, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
+import { INK, RED, apart, batAt, cellAt, cellDelta, clearCelebration, draw, hasCelebration, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
@@ -28,32 +28,66 @@ let cheer = 0, bannerText = '', bannerUntil = 0, speedUntil = 0;
 let selectedKind = null, pitcherView = false;
 let pvp = null, pvpDeadline = 0, pvpDuration = 15000, emoteTimer = null, pvpReconnectTimer = null, pvpReconnectTries = 0;
 let pvpEndFallbackTimer = null, replacedByOtherTab = false, pendingForfeit = false, finishGen = 0, quitResetTimer = null, startingSolo = false;
+let lastTimerPct = -1, lastMenuDrawAt = 0, menuDrawnOnce = false, rematchBtnRef = null, pitchBarBuilt = false;
+const pvpTimerEl = $('pvp-timer'), fieldCanvas = $('field');
 
 const setPvpTimer = (msg) => {
   if (!msg) return;
   if (typeof msg.turnRemainingMs === 'number' && msg.turnRemainingMs > 0) {
     pvpDeadline = Date.now() + msg.turnRemainingMs;
     pvpDuration = msg.turnDurationMs || msg.turnRemainingMs;
+    lastTimerPct = -1;
   } else if (msg.turnDeadline) {
     pvpDeadline = msg.turnDeadline;
     pvpDuration = msg.turnDurationMs || 15000;
+    lastTimerPct = -1;
   } else if (msg.turnDeadline === null) {
     pvpDeadline = 0;
-    $('pvp-timer').style.setProperty('--pct', '0%');
+    lastTimerPct = 0;
+    pvpTimerEl.style.setProperty('--pct-scale', '0');
   }
 };
 const pvpLabel = (st, txt) => `${st.inning}${st.top ? '▲' : '▼'} · ${txt}`;
 const setPvpStatus = (txt, deadline = null, duration = null) => {
   $('pvp-text').textContent = txt;
   $('pvp-status').hidden = false;
-  if (deadline) { pvpDeadline = deadline; pvpDuration = duration || 15000; }
+  if (deadline) { pvpDeadline = deadline; pvpDuration = duration || 15000; lastTimerPct = -1; }
 };
 const clearPvpTimers = () => {
   if (pvpReconnectTimer) { clearTimeout(pvpReconnectTimer); pvpReconnectTimer = null; }
   if (pvpEndFallbackTimer) { clearTimeout(pvpEndFallbackTimer); pvpEndFallbackTimer = null; }
   if (pvp?.hiddenSwingTimer) { clearTimeout(pvp.hiddenSwingTimer); pvp.hiddenSwingTimer = null; }
+  $('pvp-status').querySelector('.reconnect-bar')?.remove();
   pvpReconnectTries = 0;
 };
+function showReconnectFailed() {
+  setPvpStatus(W.reconnectFailed);
+  const host = $('pvp-status');
+  if (host.querySelector('.reconnect-bar')) return;
+  const bar = document.createElement('div');
+  bar.className = 'reconnect-bar';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = W.retryBtn;
+  retry.onclick = async () => {
+    bar.remove();
+    pvpReconnectTries = 0;
+    setPvpStatus(W.pvpReconnecting);
+    try { await pvpClient.connectPvp({ forceRefresh: true }); }
+    catch { schedulePvpReconnect(); }
+  };
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.textContent = W.menuBtn;
+  back.onclick = () => {
+    clearPvpTimers();
+    pvp = null; pvpDeadline = 0;
+    host.hidden = true;
+    menu(); land();
+  };
+  bar.append(retry, back);
+  host.append(bar);
+}
 const EMOTE_ICON = { nice: '👍', wow: '😱', fire: '🔥', gg: '🤝' };
 function showEmote(who, id) {
   const el = $('emote-pop');
@@ -83,17 +117,22 @@ function renderPitchBar() {
   camBtn.textContent = pitcherView ? W.camPitcher : W.camCatcher;
   camBtn.classList.toggle('on', pitcherView);
   if (!show) return;
-  const choices = [null, ...bot.PITCH_LIST];
-  bar.replaceChildren(...choices.map((k) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    const spec = k ? bot.ALL_KINDS[k] : null;
-    b.textContent = k ? `${W.kinds[k]} ${spec?.arrow || ''}`.trim() : W.pitchAuto;
-    if (spec?.color) b.style.setProperty('--pc', spec.color);
-    b.ariaPressed = String(selectedKind === k);
-    b.onclick = () => { selectedKind = k; renderPitchBar(); };
-    return b;
-  }));
+  if (!pitchBarBuilt) {
+    const choices = [null, ...bot.PITCH_LIST];
+    bar.replaceChildren(...choices.map((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.k = k ?? '';
+      const spec = k ? bot.ALL_KINDS[k] : null;
+      b.textContent = k ? `${W.kinds[k]} ${spec?.arrow || ''}`.trim() : W.pitchAuto;
+      if (spec?.color) b.style.setProperty('--pc', spec.color);
+      b.onclick = () => { selectedKind = k; renderPitchBar(); };
+      return b;
+    }));
+    pitchBarBuilt = true;
+  }
+  const curKey = selectedKind ?? '';
+  for (const b of bar.children) b.ariaPressed = String(b.dataset.k === curKey);
 }
 $('cam-btn').onclick = () => {
   pitcherView = !pitcherView;
@@ -213,6 +252,7 @@ function begin(kind, team, session = null, daily = false) {
   if (!saved.quiet) sound.wake(); else sound.sleep();
   panel.close({ clearToast: true });
   clearPvpTimers();
+  clearCelebration();
   if (quitResetTimer) { clearTimeout(quitResetTimer); quitResetTimer = null; $('quit').textContent = W.quit; }
   selectedKind = null;
   pvp = null; pvpDeadline = 0; $('pvp-status').hidden = true; $('emote-bar').hidden = true; $('speed-badge').hidden = true;
@@ -423,7 +463,8 @@ function refreshBar() {
   $('auth-btn').textContent = st.signedIn && st.user?.nickname ? `${titleTag}${st.user.nickname}` : W.loginBtn;
 }
 function menu() {
-  mode = 'menu'; g = null; selectedKind = null; skillArmed = null; setPitcherCam(false); setNightMode(records.stadiumTheme === 'night'); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; $('emote-bar').hidden = true; $('skill-btn').hidden = true; $('pvp-status').hidden = true; document.body.classList.remove('live');
+  mode = 'menu'; g = null; selectedKind = null; skillArmed = null; rematchBtnRef = null; menuDrawnOnce = false; clearCelebration();
+  setPitcherCam(false); setNightMode(records.stadiumTheme === 'night'); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; $('emote-bar').hidden = true; $('skill-btn').hidden = true; $('pvp-status').hidden = true; document.body.classList.remove('live');
   if (quitResetTimer) { clearTimeout(quitResetTimer); quitResetTimer = null; $('quit').textContent = W.quit; }
   refreshBar();
   [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
@@ -604,11 +645,12 @@ function pvpStatusFor(st) {
 
 function showPvpEndCard(msg) {
   clearPvpTimers();
+  clearCelebration();
   const st = msg.state, meIdx = st.meIndex, oppIdx = meIdx === 0 ? 1 : 0;
   const won = st.winnerIndex === meIdx;
   const opp = st.players[oppIdx];
   const card = $('card');
-  mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; skillArmed = null;
+  mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; skillArmed = null; menuDrawnOnce = false;
   $('word').textContent = ''; $('speed-badge').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0;
   $('pvp-status').hidden = true; $('skill-btn').hidden = true; $('emote-bar').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true;
   setPitcherCam(false);
@@ -626,10 +668,29 @@ function showPvpEndCard(msg) {
   $('gain').textContent = st.pitchNum > 0 ? W.earned(won ? 30 : 10) : '';
   lastShareText = `⚾ ${W.title} · ${st.mode === 'ranked' ? W.rankedTab : '1:1 PvP'}\n${won ? '🏆' : '🔥'} ${opp.nickname} ${st.scores[oppIdx]} : ${st.scores[meIdx]} ${W.me}${eloText ? ' · ' + eloText : ''}\nhttps://last-licks-kr-26.web.app`;
   $('keys').textContent = '';
-  $('more').textContent = W.pvpBtn;
-  $('more').onclick = () => { if (seen()) { menu(); panel.showPvp(); } };
+  const more = $('more');
+  if (st.pitchNum > 0) {
+    more.textContent = W.rematchBtn;
+    more.disabled = false;
+    rematchBtnRef = more;
+    more.onclick = () => {
+      if (!seen()) return;
+      if (pvpClient.sendPvp({ type: 'rematch_request' })) {
+        more.textContent = W.rematchWaiting;
+        more.disabled = true;
+      } else {
+        rematchBtnRef = null;
+        menu(); panel.showPvp();
+      }
+    };
+  } else {
+    rematchBtnRef = null;
+    more.disabled = false;
+    more.textContent = W.pvpBtn;
+    more.onclick = () => { if (seen()) { menu(); panel.showPvp(); } };
+  }
   card.classList.toggle('won', won);
-  card.hidden = false; $('more').focus();
+  card.hidden = false; more.focus();
   won ? sound.play.cheer(1) : sound.play.over();
   net.refreshMe().then((u) => { if (u?.records) saveRecords(u.records); }).catch(() => {});
 }
@@ -705,7 +766,7 @@ function enterPvpTurn(st, opts = {}) {
 
 function schedulePvpReconnect() {
   if (!pvp || pvp.state.phase === 'finished' || pvpReconnectTimer || replacedByOtherTab) return;
-  if (pvpReconnectTries >= 8) return;
+  if (pvpReconnectTries >= 8) { showReconnectFailed(); return; }
   const delay = [800, 1500, 2500, 3500, 4500, 5000, 5000, 5000][pvpReconnectTries++] ?? 5000;
   pvpReconnectTimer = setTimeout(async () => {
     pvpReconnectTimer = null;
@@ -719,6 +780,13 @@ function schedulePvpReconnect() {
 }
 
 pvpClient.onPvpMessage((msg) => {
+  if (msg.type === 'rematch_requested' && rematchBtnRef && !$('card').hidden) {
+    rematchBtnRef.disabled = false;
+    rematchBtnRef.textContent = W.rematchIncoming(msg.nickname || '?');
+  } else if (msg.type === 'rematch_waiting' && rematchBtnRef && !$('card').hidden) {
+    rematchBtnRef.disabled = true;
+    rematchBtnRef.textContent = W.rematchWaiting;
+  }
   if (msg.type === 'hello') {
     replacedByOtherTab = false;
     if (pendingForfeit) {
@@ -884,11 +952,23 @@ function plate(s) {
 }
 function frame() {
   requestAnimationFrame(frame);
-  const t = mode === 'menu' ? now() : away ?? now(), dt = Math.min(.05, t - last); last = t; let s = clock(t);
+  const t = mode === 'menu' ? now() : away ?? now(), dt = Math.min(.05, t - last); last = t;
+  // Skip wasted 60-120 FPS draws when desktop window is blurred, and throttle idle menu canvas to ~15 FPS
+  if (mode !== 'menu' && away !== null) return;
+  if (mode === 'menu' && !hasCelebration()) {
+    if (menuDrawnOnce && (calm || t - lastMenuDrawAt < 0.066)) return;
+    lastMenuDrawAt = t;
+    menuDrawnOnce = true;
+  }
+  let s = clock(t);
   if (cheer > 0) cheer = Math.max(0, cheer - dt * 0.45);
   if (pvp && pvpDeadline) {
     const pct = clamp((pvpDeadline - Date.now()) / Math.max(1000, pvpDuration), 0, 1);
-    $('pvp-timer').style.setProperty('--pct', `${Math.round(pct * 100)}%`);
+    const pctInt = Math.round(pct * 100);
+    if (pctInt !== lastTimerPct) {
+      lastTimerPct = pctInt;
+      pvpTimerEl.style.setProperty('--pct-scale', String(pctInt / 100));
+    }
   }
   if (speedUntil && t >= speedUntil) { speedUntil = 0; $('speed-badge').hidden = true; }
   if (later && t >= later.at) { const l = later; later = null; l.run(); }
@@ -922,7 +1002,7 @@ function frame() {
   };
   draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s), stadiumInfo);
 }
-addEventListener('resize', () => { size(); look(eased()); });
+addEventListener('resize', () => { size(); look(eased()); menuDrawnOnce = false; });
 /** The clock stands while nobody looks (single-player only; PvP stays live so multi-tab testing and online timers never freeze). */
 let away = null, woke = -9;
 const leave = () => { if (pvp) return; away ??= now(); drop(); document.body.classList.add('away'); }, back = () => {
@@ -937,7 +1017,7 @@ document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
-const free = (e) => mode === 'menu' || mode === 'pvp_wait' || e.target.closest?.('nav') || e.target.closest?.('#panel') || e.target.closest?.('#card') || e.target.closest?.('#challenge-toast') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
+const free = (e) => mode === 'menu' || mode === 'pvp_wait' || (e.target !== fieldCanvas && (e.target.closest?.('nav') || e.target.closest?.('#panel') || e.target.closest?.('#card') || e.target.closest?.('#challenge-toast') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'))), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
 // My bat: mouse carries + click swings. On touch: one-thumb drag+release OR two-thumb (1st thumb aims, 2nd thumb taps to swing!).
@@ -1033,7 +1113,9 @@ net.subscribe((st) => {
 const inviteRoom = new URLSearchParams(location.search).get('room');
 net.initNet().then((st) => {
   if (st.online && st.signedIn) {
-    net.syncRecords(records).then((synced) => { if (synced) { saveRecords(synced); if (mode === 'menu') menu(); } }).catch(() => {});
+    if (records.games > 0 || records.updatedAt > 0) {
+      net.syncRecords(records).then((synced) => { if (synced) { saveRecords(synced); if (mode === 'menu') menu(); } }).catch(() => {});
+    }
     if (inviteRoom && mode === 'menu') panel.joinRoomByCode(inviteRoom);
     else pvpClient.connectPvp().catch(() => {});
   } else if (inviteRoom && st.online && mode === 'menu') {

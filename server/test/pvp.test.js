@@ -63,8 +63,13 @@ async function readyBothToMatch(c1, c2, rulesPatch = null) {
 test('Phase 3 & 4+ WebSocket PvP: online users, profiles, direct challenge, prep room custom rules, ranked ELO & leaderboard', async () => {
   const auth = await createAuth({ mode: 'dev', secret: 'pvp-test-secret' });
   const store = await createStore({ mode: 'memory' });
-  const server = http.createServer(createApp({ auth, store }));
-  const wsSrv = attachPvpWs(server, { auth, store, timers: { pitchTimeoutMs: 5000, swingTimeoutMs: 5000, graceMs: 500 } });
+  let wsSrv;
+  const server = http.createServer(createApp({
+    auth,
+    store,
+    issueWsTicket: (id) => wsSrv.issueWsTicket(id),
+  }));
+  wsSrv = attachPvpWs(server, { auth, store, timers: { pitchTimeoutMs: 5000, swingTimeoutMs: 5000, graceMs: 500 } });
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -84,10 +89,16 @@ test('Phase 3 & 4+ WebSocket PvP: online users, profiles, direct challenge, prep
     const u1 = await login('pvp_alice', '앨리스');
     const u2 = await login('pvp_bob', '슬러거밥');
 
-    const c1 = await connectWs(`${baseWs}?token=${encodeURIComponent(u1.token)}`);
+    // 0a. Single-use WS ticket auth works and rejects ticket reuse
+    const tktRes = await fetch(`${baseHttp}/api/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${u1.token}` } });
+    assert.equal(tktRes.status, 200);
+    const { ticket } = await tktRes.json();
+    assert.ok(ticket && ticket.length >= 16);
+    const c1 = await connectWs(`${baseWs}?ticket=${encodeURIComponent(ticket)}`);
     const c2 = await connectWs(`${baseWs}?token=${encodeURIComponent(u2.token)}`);
     await c1.next((m) => m.type === 'hello');
     await c2.next((m) => m.type === 'hello');
+    await assert.rejects(() => connectWs(`${baseWs}?ticket=${encodeURIComponent(ticket)}`));
 
     // 0. Online users list & profile lookup (WS + REST)
     c1.send({ type: 'online_list' });
@@ -162,17 +173,35 @@ test('Phase 3 & 4+ WebSocket PvP: online users, profiles, direct challenge, prep
     assert.ok(rEnd.elo.winnerMmr > 1000);
     assert.ok(rEnd.elo.loserMmr < 1000);
 
+    // 1-click rematch reopens prep room and allows fair selection of ANY of the 8 skills (even unowned)
+    c1.send({ type: 'rematch_request' });
+    await c1.next((m) => m.type === 'rematch_waiting', 'rematch_wait');
+    await c2.next((m) => m.type === 'rematch_requested', 'rematch_req');
+    c2.send({ type: 'rematch_request' });
+    await Promise.all([
+      c1.next((m) => m.type === 'prep_start', 'rematch_prep_1'),
+      c2.next((m) => m.type === 'prep_start', 'rematch_prep_2'),
+    ]);
+    c1.send({ type: 'prep_loadout', bat: 'speed', pitch: 'fireball' });
+    const fairUpd = await c1.next((m) => m.type === 'prep_update' && m.prep.mode === 'ranked' && m.prep.players.some((p) => p.uid === 'pvp_alice' && p.loadout.bat === 'speed'), 'fair_loadout_upd');
+    const alicePrep = fairUpd.prep.players.find((p) => p.uid === 'pvp_alice');
+    assert.equal(alicePrep.loadout.bat, 'speed');
+    assert.equal(alicePrep.loadout.pitch, 'fireball');
+    c1.send({ type: 'prep_ready', ready: true });
+    c2.send({ type: 'prep_ready', ready: true });
+    await Promise.all([
+      c1.next((m) => m.type === 'match_start', 'rematch_start_1'),
+      c2.next((m) => m.type === 'match_start', 'rematch_start_2'),
+    ]);
     // 0-pitch ranked forfeit voids ELO (no win/loss/MMR change)
-    c1.send({ type: 'queue_join' });
-    c2.send({ type: 'queue_join' });
-    await readyBothToMatch(c1, c2);
     c2.send({ type: 'pvp_forfeit' });
     const voidEnd = await c1.next((m) => m.type === 'match_end');
     assert.equal(voidEnd.elo, null);
     assert.equal(voidEnd.voided, true);
 
-    // Verify Season Ranked Leaderboard API & Match History API
+    // Verify Season Ranked Leaderboard API returns Cache-Control header & Match History API
     const lbRes = await fetch(`${baseHttp}/api/leaderboard?mode=ranked&period=season`);
+    assert.match(lbRes.headers.get('cache-control') || '', /public,\s*max-age=30/);
     const lb = await lbRes.json();
     assert.equal(lb.entries.length, 2);
     assert.equal(lb.entries[0].uid, 'pvp_alice');
@@ -195,8 +224,13 @@ test('Phase 3 & 4+ WebSocket PvP: online users, profiles, direct challenge, prep
 test('PvP edge cases: room join -> prep -> timeouts, pvp_sync recovery, mid-pitch reconnect with pendingPitch, and forfeit scores', async () => {
   const auth = await createAuth({ mode: 'dev', secret: 'pvp-edge-secret' });
   const store = await createStore({ mode: 'memory' });
-  const server = http.createServer(createApp({ auth, store }));
-  const wsSrv = attachPvpWs(server, { auth, store, timers: { pitchTimeoutMs: 250, swingTimeoutMs: 250, graceMs: 1500 } });
+  let wsSrv;
+  const server = http.createServer(createApp({
+    auth,
+    store,
+    issueWsTicket: (id) => wsSrv.issueWsTicket(id),
+  }));
+  wsSrv = attachPvpWs(server, { auth, store, timers: { pitchTimeoutMs: 250, swingTimeoutMs: 250, graceMs: 1500 } });
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -215,10 +249,16 @@ test('PvP edge cases: room join -> prep -> timeouts, pvp_sync recovery, mid-pitc
   try {
     const u1 = await login('edge_p1', '테스터1');
     const u2 = await login('edge_p2', '테스터2');
-    const c1 = await connectWs(`${baseWs}?token=${encodeURIComponent(u1.token)}`);
+    // 0a. Single-use WS ticket auth works and rejects ticket reuse
+    const tktRes = await fetch(`${baseHttp}/api/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${u1.token}` } });
+    assert.equal(tktRes.status, 200);
+    const { ticket } = await tktRes.json();
+    assert.ok(ticket && ticket.length >= 16);
+    const c1 = await connectWs(`${baseWs}?ticket=${encodeURIComponent(ticket)}`);
     const c2 = await connectWs(`${baseWs}?token=${encodeURIComponent(u2.token)}`);
     await c1.next((m) => m.type === 'hello');
     await c2.next((m) => m.type === 'hello');
+    await assert.rejects(() => connectWs(`${baseWs}?ticket=${encodeURIComponent(ticket)}`));
 
     c1.send({ type: 'room_create' });
     const { code } = await c1.next((m) => m.type === 'room_created');
