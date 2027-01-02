@@ -1,5 +1,5 @@
 // The canvas: one field, seen from behind the plate for the pitch and from high up for the play, and the strike zone.
-import { ALL_KINDS, CHOICE, FULL, MARKS, TAP, green } from './bot.js';
+import { ALL_KINDS, CHOICE, FULL, MARKS, TAP, green, slotMods } from './bot.js';
 import { BOX } from './direct.js';
 import { CAMERAS, SPOTS, ground, project, sizeAt } from './field.js';
 import { W as WORDS } from './lang.js';
@@ -79,9 +79,10 @@ export function over(pitch) {
 export const apart = (pitch) => {
   if (!pitch || pitch.missed || pitch.slip) return [0, 0];
   const z = curZone(), c = curNear(), spec = ALL_KINDS[pitch.kind] ?? ALL_KINDS.fast;
+  const sm = slotMods(pitch.slot);
   const mul = pitch.magic ? 1.45 : 1;
   const dir = (c.reverse ? -1 : 1) * (pitch.hand === 'L' ? -1 : 1);
-  return [(spec.hb ?? 0) * z.a * mul * dir, (spec.ivb ?? 0) * z.c * mul];
+  return [(spec.hb ?? 0) * sm.hb * z.a * mul * dir, (spec.ivb ?? 0) * sm.ivb * z.c * mul];
 };
 /** Visual pitcher arm-slot release offset (pixels, up is plus) for distinct overhand / 3/4 / sidearm LHP & RHP looks. */
 export const releaseSlot = (pitch) => {
@@ -335,19 +336,25 @@ function homeGrandstand(info) {
 }
 
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
-function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, recap = null }) {
+function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, recap = null, batSide = 'R' }) {
   const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
   g.globalAlpha = .46 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
   g.globalAlpha = .26 * alpha; g.strokeStyle = INK; g.lineWidth = 1.6; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
   g.globalAlpha = alpha; g.lineWidth = 4; box(x - w, y - h, x + w, y + h, 10); g.stroke();
   if (bat) {
-    const end = x + (bat.x + PATH.end * batScale) * a, [top, low] = [1, -1].map((v) => y - (bat.y + v * PATH.half * batScale) * c);
+    const isL = batSide === 'L';
+    const [top, low] = [1, -1].map((v) => y - (bat.y + v * PATH.half * batScale) * c);
+    const leftEdge = isL ? x + (bat.x - PATH.end * batScale) * a : Math.min(x - w, x + (bat.x + PATH.end * batScale) * a - a) - .3 * a;
+    const rightEdge = isL ? Math.max(x + w, x + (bat.x - PATH.end * batScale) * a + a) + .3 * a : x + (bat.x + PATH.end * batScale) * a;
+    const sweetLeft = isL ? leftEdge : rightEdge - 2 * PATH.end * batScale * a;
+    const sweetRight = isL ? leftEdge + 2 * PATH.end * batScale * a : rightEdge;
     if (activeSkill === 'longbat') {
       g.globalAlpha = .55 * alpha; g.strokeStyle = '#ff9f1c'; g.lineWidth = 8;
-      box(Math.min(x - w, end - a) - .3 * a, top, end, low, .45 * a); g.stroke();
+      box(leftEdge, top, rightEdge, low, .45 * a); g.stroke();
     }
     g.fillStyle = activeSkill === 'longbat' ? '#d9381e' : (inks.batStick || inks.bat);
-    g.globalAlpha = .3 * alpha; box(Math.min(x - w, end - a) - .3 * a, top, end, low, .4 * a); g.fill(); g.globalAlpha = .48 * alpha; box(end - 2 * PATH.end * batScale * a, top, end, low, .4 * a); g.fill();
+    g.globalAlpha = .3 * alpha; box(leftEdge, top, rightEdge, low, .4 * a); g.fill();
+    g.globalAlpha = .48 * alpha; box(sweetLeft, top, sweetRight, low, .4 * a); g.fill();
   }
   // Previous pitches recap dots (1..3) drawn ABOVE batter guess band so both pitchers & batters read them clearly!
   if (recap?.length) {

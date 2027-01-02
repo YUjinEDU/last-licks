@@ -181,7 +181,7 @@ function board() {
 // soon: the cell of a press that came before its time and still lasts. thumb: whether the player has a touch screen. hint: what to say when the last word has been read.
 // Times in a pitch are s from t0, on the clock of clock(). cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was when it came down, and the bat or the cell then. swung: the swing { off, x, y } of whoever bats, null if there is none.
 let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
-let past = [], lastBotPitch = null, atBatPitches = [], recapKey = '', want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+let past = [], lastBotPitch = null, atBatPitches = [], recapKey = '', curBatSide = 'R', want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
 const recordRecap = (p) => {
   if (!p) return;
   const loc = place(p);
@@ -308,7 +308,8 @@ function next(t) {
   Object.assign(SPOTS, stand(HOME, half.batter, salt + g.inning * 40)); live = false; swung = null; old = true; board();
   setPitcherCam(pitcherView && g.top);
   syncRecap();
-  scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1])); breathe(); if (before) scene.follow(before, beforeT, same);
+  curBatSide = g.top ? bot.batterSide(g.seen + half.batter) : 'R';
+  scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1]), curBatSide); breathe(); if (before) scene.follow(before, beforeT, same);
   if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
     const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
     renderPitchBar();
@@ -466,7 +467,7 @@ function settle(s, t) {
     return board();
   }
   // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
-  const kind = r.ball.type, big = kind === 'homer', at = t0 + s; setPitcherCam(false); look(1); scene = direct(r.play, 'live', over(thrown)); look(eased());
+  const kind = r.ball.type, big = kind === 'homer', at = t0 + s; setPitcherCam(false); look(1); scene = direct(r.play, 'live', over(thrown), curBatSide); look(eased());
   // held: the ball waits while the whole swing of .14 s comes round.
   mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
   if (big) {
@@ -988,6 +989,7 @@ function plate(s) {
     hides: !isPro && !!want?.hides && bat === want,
     ball: mode === 'aim' ? cell : (isPro ? null : thrown),
     recap: atBatPitches,
+    batSide: curBatSide,
     gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: skillArmed === 'reliever' ? 1 : g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind },
   };
 }

@@ -796,6 +796,46 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         root.append(skBox);
       }
 
+      // Instant Pitching Form toggle in PvP prep room (Hand & Arm Slot)
+      const rec = getRecords();
+      const pfBox = document.createElement('div');
+      pfBox.className = 'prep-skills';
+      const pfH = document.createElement('small');
+      pfH.textContent = W.pitchFormTitle;
+      pfBox.append(pfH);
+      const pfHand = document.createElement('div');
+      pfHand.className = 'prep-skill-row';
+      for (const [id, lbl] of [['R', W.handR], ['L', W.handL]]) {
+        const curH = mePlayer?.pitcherHand ?? rec.pitcherHand ?? 'R';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prep-skill-btn' + (curH === id ? ' on' : '');
+        b.textContent = lbl;
+        b.ariaPressed = String(curH === id);
+        b.onclick = () => {
+          setRecords({ ...getRecords(), pitcherHand: id, updatedAt: Date.now() });
+          pvpClient.sendPvp({ type: 'prep_loadout', hand: id });
+        };
+        pfHand.append(b);
+      }
+      const pfSlot = document.createElement('div');
+      pfSlot.className = 'prep-skill-row';
+      for (const [id, lbl] of [['over', W.slotOver], ['three', W.slotThree], ['side', W.slotSide]]) {
+        const curS = mePlayer?.pitcherSlot ?? rec.pitcherSlot ?? 'three';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prep-skill-btn' + (curS === id ? ' on' : '');
+        b.textContent = lbl;
+        b.ariaPressed = String(curS === id);
+        b.onclick = () => {
+          setRecords({ ...getRecords(), pitcherSlot: id, updatedAt: Date.now() });
+          pvpClient.sendPvp({ type: 'prep_loadout', slot: id });
+        };
+        pfSlot.append(b);
+      }
+      pfBox.append(pfHand, pfSlot);
+      root.append(pfBox);
+
       // Actions: Ready / Leave
       const isReady = !!mePlayer?.ready;
       const acts = document.createElement('div');

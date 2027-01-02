@@ -230,6 +230,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinal
         wins: p.wins,
         losses: p.losses,
         loadout: { ...p.loadout },
+        pitcherHand: p.pitcherHand === 'L' ? 'L' : 'R',
+        pitcherSlot: ['over', 'three', 'side'].includes(p.pitcherSlot) ? p.pitcherSlot : 'three',
         ready: !!prep.ready[p.uid],
         isHost: p.uid === prep.hostUid,
       })),
@@ -318,6 +320,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinal
           wins: rk.wins ?? 0,
           losses: rk.losses ?? 0,
           loadout: u.records?.loadout ?? { bat: 'hawk', pitch: 'steel' },
+          pitcherHand: u.records?.pitcherHand === 'L' ? 'L' : 'R',
+          pitcherSlot: ['over', 'three', 'side'].includes(u.records?.pitcherSlot) ? u.records.pitcherSlot : 'three',
         };
       };
 
@@ -926,14 +930,18 @@ export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinal
 
         if (msg.type === 'prep_loadout' && client.prepId) {
           const prep = prepRooms.get(client.prepId);
-          if (!prep || (prep.mode !== 'ranked' && !prep.rules.skills)) return;
+          if (!prep) return;
           const p = prep.players.find((pl) => pl.uid === uid);
           if (!p) return;
+          if (msg.hand === 'L' || msg.hand === 'R') p.pitcherHand = msg.hand;
+          if (['over', 'three', 'side'].includes(msg.slot)) p.pitcherSlot = msg.slot;
           // Fair Ranked/PvP: ANY valid skill in SKILLS is selectable regardless of solo point unlocks!
-          const next = { ...p.loadout };
-          if (typeof msg.bat === 'string' && Object.hasOwn(SKILLS, msg.bat) && SKILLS[msg.bat].role === 'bat') next.bat = msg.bat;
-          if (typeof msg.pitch === 'string' && Object.hasOwn(SKILLS, msg.pitch) && SKILLS[msg.pitch].role === 'pitch') next.pitch = msg.pitch;
-          p.loadout = next;
+          if ((prep.mode === 'ranked' || prep.rules.skills) && (msg.bat || msg.pitch)) {
+            const next = { ...p.loadout };
+            if (typeof msg.bat === 'string' && Object.hasOwn(SKILLS, msg.bat) && SKILLS[msg.bat].role === 'bat') next.bat = msg.bat;
+            if (typeof msg.pitch === 'string' && Object.hasOwn(SKILLS, msg.pitch) && SKILLS[msg.pitch].role === 'pitch') next.pitch = msg.pitch;
+            p.loadout = next;
+          }
           broadcastPrep(prep, 'prep_update');
           return;
         }

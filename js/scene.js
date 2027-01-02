@@ -193,6 +193,7 @@ export class Scene {
    */
   batAt(b, t) {
     const { x, y, size } = b.by.drawn(Math.min(t, b.drop)), s = Math.min(t, b.drop) - b.swing, RAD = Math.PI / 180, down = this.cam.pitch * RAD;
+    const sgn = b.by.side === 'L' ? -1 : 1;
     let turn = -140, lift = 68, hand = [-0.27, 0.58];                 // b.reach: how high the bat meets the ball, in heights of the batter
     if (b.swing !== Infinity) {
       const load = EASE.both(clamp((s + 0.35) / 0.3)), hit = clamp(s / 0.14), on = clamp((s - 0.14) / 0.28);      // it meets the ball 0.14 s after it starts
@@ -200,9 +201,9 @@ export class Scene {
       lift = mix(mix(68, 42, load), 0, EASE.out(clamp(hit * 1.3))) + 38 * on;
       hand = [mix(-0.27, 0.16, hit) - 0.3 * EASE.both(on), mix(0.58, b.reach ?? 0.46, hit) + 0.12 * on];
     }
-    let v = [Math.cos(lift * RAD) * Math.cos(turn * RAD), Math.cos(lift * RAD) * Math.sin(turn * RAD) * Math.sin(down) + Math.sin(lift * RAD) * Math.cos(down)];
-    let at = [x + hand[0] * size, y - hand[1] * size];
-    if (t > b.drop) { const u = clamp((t - b.drop) / 0.3); at = [at[0], mix(at[1], y + 8, EASE.in(u))]; v = [mix(v[0], -0.86, u), mix(v[1], 0.3, u)]; }
+    let v = [sgn * Math.cos(lift * RAD) * Math.cos(turn * RAD), Math.cos(lift * RAD) * Math.sin(turn * RAD) * Math.sin(down) + Math.sin(lift * RAD) * Math.cos(down)];
+    let at = [x + sgn * hand[0] * size, y - hand[1] * size];
+    if (t > b.drop) { const u = clamp((t - b.drop) / 0.3); at = [at[0], mix(at[1], y + 8, EASE.in(u))]; v = [mix(v[0], -0.86 * sgn, u), mix(v[1], 0.3, u)]; }
     return { hand: at, tip: [at[0] + v[0] * size * 0.84, at[1] - v[1] * size * 0.84], size };
   }
 

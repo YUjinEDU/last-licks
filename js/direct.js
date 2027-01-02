@@ -22,9 +22,11 @@ function toward(s, a, b) {
 
 // ------------------------------------------------------------------ gestures
 
-/** Batter up, runners on, everyone breathing. */
-export function setUp(s, needs = []) {
-  const b = s.runner('B', [...BOX]);
+/** Batter up, runners on, everyone breathing. batSide: 'R' (left box) or 'L' (right box). */
+export function setUp(s, needs = [], batSide = 'R') {
+  const bx = batSide === 'L' ? -BOX[0] : BOX[0];
+  const b = s.runner('B', [bx, BOX[1]]);
+  b.side = batSide;
   s.bats.push({ by: b, swing: Infinity, drop: Infinity });
   b.pose(-9, -8.9, { tall: 0.95, bend: 0.12 });
   for (const r of needs) s.runner(id(r), LEAD[r]);
@@ -41,10 +43,10 @@ export function pitch(s, release, arrive, to = PLATE, high = 3) {
 }
 /** reach: how high the bat comes round; step: feet the batter goes to the side for it. */
 export function swing(s, contact, { reach, step } = {}) {
-  const b = s.players.B, bat = s.bats[0];
+  const b = s.players.B, bat = s.bats[0], sgn = b.side === 'L' ? -1 : 1;
   bat.swing = contact - 0.14; bat.reach = reach;
-  if (step) b.go(contact - 0.16, contact - 0.02, [BOX[0] + step, BOX[1]], 'step');
-  b.pose(contact - 0.42, contact - 0.14, { lean: -0.16, bend: -0.2 }).pose(contact - 0.14, contact + 0.04, { lean: 0.2, bend: 0.35, tall: 1 }, 'in').pose(contact + 0.1, contact + 0.35, { lean: 0, bend: 0 });
+  if (step) b.go(contact - 0.16, contact - 0.02, [sgn * BOX[0] + step * sgn, BOX[1]], 'step');
+  b.pose(contact - 0.42, contact - 0.14, { lean: -0.16 * sgn, bend: -0.2 * sgn }).pose(contact - 0.14, contact + 0.04, { lean: 0.2 * sgn, bend: 0.35 * sgn, tall: 1 }, 'in').pose(contact + 0.1, contact + 0.35, { lean: 0, bend: 0 });
 }
 /** Wind up away from the target, sling toward it. Returns nothing; the ball leaves at t. */
 export function sling(s, p, t, target) {
@@ -120,9 +122,9 @@ function landing(play, fielder) {
 }
 
 /** meets: { to, high, reach, step }, where bat and ball meet, if not in the middle over the plate. */
-export function direct(play, camera = 'wide', meets) {
+export function direct(play, camera = 'wide', meets, batSide = 'R') {
   const s = new Scene(camera), touches = [];                    // touches: when each fielder has the ball, for the page to light the code
-  setUp(s, play.needs);
+  setUp(s, play.needs, batSide);
   const batted = IN_PLAY.has(play.kind), first = play.fielders[0], picked = play.kind === 'pickoff' || play.kind === 'picked off stealing';
   const pickoff = picked ? first !== 2 : play.kind === 'caught stealing' && first === 1;     // the pitcher throws to a base and not to the plate; the catcher's pickoff comes after a pitch
   const meta = play.meta ?? null;
