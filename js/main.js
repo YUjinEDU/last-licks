@@ -1134,7 +1134,6 @@ function frame() {
   s = clock(t); const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());
   const at = !live ? s : CONTACT + (s < 0 ? (held > 0 ? s * (g?.top ? 0 : .14 / held) : 0) : s * HASTE);
   const scoreNow = g ? total(g) : { them: 0, me: 0 };
-  const activeProf = g?.top ? { hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' } : curPitcherProf;
   const stadiumInfo = {
     time: t, dt, cheer, calm,
     pvp: !!pvp,
@@ -1149,9 +1148,7 @@ function frame() {
     strikes: g?.half?.strikes ?? 0,
     outs: g?.half?.outs ?? 0,
     pitcherLeft: g ? g.left[g.top ? 'me' : 'them'] : 1,
-    pitcherHand: activeProf.hand,
-    pitcherSlot: activeProf.slot,
-    showForm: !!g && !['menu', 'play', 'break'].includes(mode),
+    pitchInFlight: mode === 'pitch' || mode === 'gone' || (!!pvp && mode === 'pvp_wait' && pvp.wait === 'swing'),
     banner: t < bannerUntil ? bannerText : '',
   };
   draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s), stadiumInfo);

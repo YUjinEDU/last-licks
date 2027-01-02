@@ -496,69 +496,24 @@ export function draw(strokes, shake, plate, stadiumInfo = null) {
     g.globalAlpha = 1;
   }
   g.setLineDash([]); g.globalAlpha = 1;
-  // Pitcher stamina bar & unmistakable LHP/RHP + arm-slot visual guide / pill above pitcher '1'
-  const showStamina = !!(stadiumInfo && stadiumInfo.mode !== 'menu' && stadiumInfo.mode !== 'bat' && typeof stadiumInfo.pitcherLeft === 'number');
-  const showForm = !!(stadiumInfo && stadiumInfo.showForm && stadiumInfo.pitcherHand);
-  if (showStamina || showForm) {
+  // Pitcher stamina bar above pitcher '1' head (hidden in menu, bat challenge, and active pitch flight so release point is never covered)
+  const showStamina = !!(stadiumInfo && stadiumInfo.mode !== 'menu' && stadiumInfo.mode !== 'bat' && !stadiumInfo.pitchInFlight && typeof stadiumInfo.pitcherLeft === 'number');
+  if (showStamina) {
     const [px, py] = project(cam, SPOTS[1]), bodyH = sizeAt(cam, SPOTS[1]);
-    let topY = py - bodyH * 1.26;
-    if (showStamina) {
-      const bw = Math.max(66, bodyH * 0.72), bh = Math.max(11, bodyH * 0.11);
-      const bx = px - bw / 2, by = py - bodyH * 1.26 - bh;
-      topY = by;
-      const pct = Math.max(0, Math.min(1, stadiumInfo.pitcherLeft));
-      const barColor = pct < 0.3 ? RED : pct < 0.6 ? OFF : inks.field;
-      g.fillStyle = haloInk();
-      g.beginPath(); g.roundRect(bx - 4, by - 4, bw + 8, bh + 8, bh); g.fill();
-      g.fillStyle = WHITE;
-      g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
-      if (pct > 0.01) {
-        g.fillStyle = barColor;
-        g.beginPath(); g.roundRect(bx, by, bw * pct, bh, bh / 2); g.fill();
-      }
-      g.strokeStyle = lineInk(); g.lineWidth = 3;
-      g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.stroke();
+    const bw = Math.max(66, bodyH * 0.72), bh = Math.max(11, bodyH * 0.11);
+    const bx = px - bw / 2, by = py - bodyH * 1.24 - bh;
+    const pct = Math.max(0, Math.min(1, stadiumInfo.pitcherLeft));
+    const barColor = pct < 0.3 ? RED : pct < 0.6 ? OFF : inks.field;
+    g.fillStyle = haloInk();
+    g.beginPath(); g.roundRect(bx - 4, by - 4, bw + 8, bh + 8, bh); g.fill();
+    g.fillStyle = WHITE;
+    g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
+    if (pct > 0.01) {
+      g.fillStyle = barColor;
+      g.beginPath(); g.roundRect(bx, by, bw * pct, bh, bh / 2); g.fill();
     }
-    if (showForm) {
-      const isL = stadiumInfo.pitcherHand === 'L';
-      const slot = stadiumInfo.pitcherSlot || 'three';
-      const dir = (cam.reverse ? -1 : 1) * (isL ? -1 : 1);
-      const accent = isL ? '#dc2626' : '#2563eb';
-      // 1) Throwing-arm vector + hand release dot extending cleanly to the true arm-slot release point
-      const sx = px, sy = py - 0.60 * bodyH;
-      const rx = slot === 'over' ? -dir * 0.16 * bodyH : slot === 'side' ? -dir * 0.86 * bodyH : -dir * 0.48 * bodyH;
-      const ry = slot === 'over' ? 0.54 * bodyH : slot === 'side' ? -0.22 * bodyH : 0.18 * bodyH;
-      const tx = sx + rx, ty = sy - ry;
-      g.save();
-      g.lineCap = 'round';
-      g.globalAlpha = 0.88;
-      g.strokeStyle = haloInk(); g.lineWidth = Math.max(8, bodyH * 0.11);
-      g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
-      g.strokeStyle = accent; g.lineWidth = Math.max(4.5, bodyH * 0.065);
-      g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
-      const dr = Math.max(6, bodyH * 0.075);
-      g.fillStyle = WHITE; g.strokeStyle = accent; g.lineWidth = Math.max(2.5, bodyH * 0.032);
-      g.beginPath(); g.arc(tx, ty, dr, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.restore();
-
-      // 2) Compact color-coded form pill badge right above the pitcher's stamina bar (or head in batting challenge)
-      const label = `${WORDS.handShort[isL ? 'L' : 'R']} · ${WORDS.slotShort[slot] || slot}`;
-      const fs = Math.max(15, Math.min(22, bodyH * 0.19));
-      g.save();
-      g.font = `800 ${fs}px "National Park", Jua, sans-serif`;
-      const tw = g.measureText(label).width;
-      const pillW = tw + fs * 1.15, pillH = fs * 1.55;
-      const pillX = Math.max(8, Math.min(cam.w - pillW - 8, px - pillW / 2));
-      const pillY = Math.max(8, topY - pillH - (showStamina ? 7 : 4));
-      g.fillStyle = isL ? '#991b1b' : '#16233f';
-      g.strokeStyle = isL ? '#f2c14b' : '#60a5fa';
-      g.lineWidth = 3;
-      g.beginPath(); g.roundRect(pillX, pillY, pillW, pillH, pillH / 2); g.fill(); g.stroke();
-      g.fillStyle = WHITE;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
-      g.restore();
-    }
+    g.strokeStyle = lineInk(); g.lineWidth = 3;
+    g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.stroke();
   }
   if (plate?.gauge) gauge(plate.gauge);
 }
