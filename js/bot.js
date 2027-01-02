@@ -41,13 +41,22 @@ const beyond = (x, y, other) => {
 };
 const rowOf = (y) => (y > 0.5 ? 1 : y < -0.5 ? -1 : 0);
 const isOut = (x, y) => Math.abs(x) > 1.5 || Math.abs(y) > 1.5;
-/** Where it seems to go until it breaks. It comes from the inside to the outer cells and from the outside to the others, so never through the batter. */
+/** Deterministic pitcher profile (handedness + arm slot) without mutating generated teams.js. */
+export function pitcherProfile(key) {
+  const s = typeof key === 'string' ? [...key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) : ((Math.abs(Math.floor(key || 0)) * 2654435761) >>> 0);
+  const hand = s % 10 < 3 ? 'L' : 'R'; // ~30% left-handed pitchers like MLB
+  const slotRoll = (s >>> 4) % 20;
+  const slot = slotRoll < 5 ? 'over' : slotRoll < 16 ? 'three' : 'side';
+  return { hand, slot };
+}
+/** Where it seems to go until it breaks. Matches actual RHP/LHP break direction consistently across all x. */
 export function seems(p) {
   const { x, y } = place(p), raw = (ALL_KINDS[p.kind] ?? KINDS.fast).bends;
   if (p.missed || p.slip) return { x, y };
   const [dx, dy] = raw ?? (p.magic ? [1.4, 0.8] : [0, 0]);
-  // Never start a breaking pitch inside the batter's body (x <= -1.6)
-  const startX = dx < 0 ? (x < 0 ? x - dx : x + dx) : (x > 0 ? x - dx : x + dx);
+  const handDir = p.hand === 'L' ? -1 : 1;
+  // Never start a breaking pitch inside the batter's body (x <= -1.4).
+  const startX = p.hand === 'L' ? x - dx * handDir : (dx < 0 ? (x < 0 ? x - dx : x + dx) : (x > 0 ? x - dx : x + dx));
   return { x: Math.max(-1.4, startX), y: y + dy };
 }
 export const TURNS = 0.62;                                     // how much of the way it has come when everybody can see that
@@ -212,21 +221,23 @@ const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
 /** A better arm throws harder, uses all 8 pitches with sequencing & borderline control, throws smart chase balls ahead in the count, and hides pitches longer. */
 export function throws(team, left, count, rand, lastPitch = null) {
   const arm = mark(team, 'arm');
+  const prof = pitcherProfile(team?.id ?? team?.en ?? 0);
   const fastBase = (1 - 0.055 * arm) * (1.30 - 0.12 * left);
   const p = aiPitch({ skill: arm, left, count, fastBase, shows: 0.2 + 0.07 * arm, slow: 0.3 + 0.05 * arm, rand, lastPitch });
   // Match existing pitcher-fatigue contract: tired pitchers miss the zone more often.
   if (!p.ball && rand() < wild(count, 0.10 + 0.26 * (1 - left))) {
-    return { ...p, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
+    return { ...p, ...prof, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
   }
-  return p;
+  return { ...p, ...prof };
 }
 /** The batting challenge: unified free-aim AI ramping up speed, tunneling, and borderline painting with each batter. n: which one, from 1. */
 export function quicker(n, count, rand, lastPitch = null) {
   const skill = Math.min(5, 0.6 + 0.45 * (n - 1));
+  const prof = pitcherProfile(Math.floor((n - 1) / 3));
   const fastBase = Math.max(0.84, 1.32 * 0.96 ** (n - 1));
   const p = aiPitch({ skill, left: 1, count, fastBase, shows: Math.min(0.55, 0.2 + 0.03 * n), slow: Math.min(1, 0.31 + 0.05 * n), rand, lastPitch });
   if (n > 1 && !p.ball && rand() < wild(count, 0.1)) {
-    return { ...p, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
+    return { ...p, ...prof, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
   }
-  return p;
+  return { ...p, ...prof };
 }
