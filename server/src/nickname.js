@@ -7,6 +7,7 @@ const BLOCKED = [
 export function validateNickname(raw) {
   if (typeof raw !== 'string') return { ok: false, reason: 'invalid_nickname' };
   const cleaned = raw
+    .normalize('NFKC')
     .replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
     .trim()
     .replace(/\s+/g, ' ');
@@ -14,7 +15,8 @@ export function validateNickname(raw) {
     return { ok: false, reason: 'nickname_length' };
   }
   const lower = cleaned.toLowerCase();
-  if (BLOCKED.some((w) => lower.includes(w))) {
+  const compact = lower.replace(/\s+/g, '');
+  if (BLOCKED.some((w) => lower.includes(w) || compact.includes(w))) {
     return { ok: false, reason: 'nickname_blocked' };
   }
   return { ok: true, nickname: cleaned };

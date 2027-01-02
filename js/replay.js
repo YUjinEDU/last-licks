@@ -94,7 +94,7 @@ export function verifyChallenge({ mode, seed, inputs }) {
       }
 
       const hold = Math.min(bot.FULL, input.hold);
-      timingSamples.push(hold);
+      if (hold < bot.FULL) timingSamples.push(hold);
       const kind = typeof input.kind === 'string' && Object.hasOwn(bot.ALL_KINDS, input.kind) ? input.kind : null;
       const thrown = kind
         ? bot.thrownPower({ x: input.x, y: input.y }, kind, hold, g.left.me, rand)

@@ -148,13 +148,28 @@ test('Phase 3 & 4+ WebSocket PvP: online users, profiles, direct challenge, prep
     assert.equal(rStart2.state.mode, 'ranked');
     assert.equal(rStart1.state.innings, 3);
 
-    // Bob forfeits ranked match -> Alice wins +20 MMR
+    // Throw 1 pitch (from whoever drew pitcher) so the ranked match is not voided as a 0-pitch dodge, then Bob forfeits -> Alice wins +20 MMR
+    const rPitcher = rStart1.state.pitcherIndex === rStart1.state.meIndex ? c1 : c2;
+    rPitcher.send({ type: 'pvp_pitch', x: 0, y: 0, hold: 0.33, useSkill: false });
+    await Promise.all([
+      c1.next((m) => m.type === 'pitch_thrown', 'ranked_pitch_1'),
+      c2.next((m) => m.type === 'pitch_thrown', 'ranked_pitch_2'),
+    ]);
     c2.send({ type: 'pvp_forfeit' });
     const rEnd = await c1.next((m) => m.type === 'match_end');
     assert.ok(rEnd.elo);
     assert.equal(rEnd.elo.winnerUid, 'pvp_alice');
     assert.ok(rEnd.elo.winnerMmr > 1000);
     assert.ok(rEnd.elo.loserMmr < 1000);
+
+    // 0-pitch ranked forfeit voids ELO (no win/loss/MMR change)
+    c1.send({ type: 'queue_join' });
+    c2.send({ type: 'queue_join' });
+    await readyBothToMatch(c1, c2);
+    c2.send({ type: 'pvp_forfeit' });
+    const voidEnd = await c1.next((m) => m.type === 'match_end');
+    assert.equal(voidEnd.elo, null);
+    assert.equal(voidEnd.voided, true);
 
     // Verify Season Ranked Leaderboard API & Match History API
     const lbRes = await fetch(`${baseHttp}/api/leaderboard?mode=ranked&period=season`);
@@ -249,6 +264,42 @@ test('PvP edge cases: room join -> prep -> timeouts, pvp_sync recovery, mid-pitc
     assert.equal(rejoin.state.matchId, st1.state.matchId);
     assert.ok(rejoin.turnDurationMs > 0);
     if (rejoin.state.phase === 'batter_swing') assert.ok(rejoin.thrown);
+
+    // Verify client-supplied auto:true cannot bypass enforceTiming
+    const tAuth = await createAuth({ mode: 'dev', secret: 'pvp-ac-secret' });
+    const tStore = await createStore({ mode: 'memory' });
+    const tServer = http.createServer(createApp({ auth: tAuth, store: tStore }));
+    const tWs = attachPvpWs(tServer, { auth: tAuth, store: tStore, timers: { pitchTimeoutMs: 5000, swingTimeoutMs: 5000, enforceTiming: true } });
+    await new Promise((r) => tServer.listen(0, '127.0.0.1', r));
+    const tPort = tServer.address().port;
+    const tLogin = async (uid, nickname) => (await fetch(`http://127.0.0.1:${tPort}/api/auth/dev-login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uid, nickname }),
+    })).json();
+    try {
+      const tu1 = await tLogin('ac_a', '치터테스트A');
+      const tu2 = await tLogin('ac_b', '치터테스트B');
+      const tc1 = await connectWs(`ws://127.0.0.1:${tPort}/ws?token=${encodeURIComponent(tu1.token)}`);
+      const tc2 = await connectWs(`ws://127.0.0.1:${tPort}/ws?token=${encodeURIComponent(tu2.token)}`);
+      await tc1.next((m) => m.type === 'hello');
+      await tc2.next((m) => m.type === 'hello');
+      tc1.send({ type: 'room_create' });
+      const { code: acCode } = await tc1.next((m) => m.type === 'room_created');
+      tc2.send({ type: 'room_join', code: acCode });
+      await readyBothToMatch(tc1, tc2, { firstBat: 'host' });
+      tc2.send({ type: 'pvp_pitch', x: 0, y: 0, hold: 0.33 });
+      await Promise.all([tc1.next((m) => m.type === 'pitch_thrown'), tc2.next((m) => m.type === 'pitch_thrown')]);
+      // Immediately send off=0 with forged auto:true -> server must strip auto and enforceTiming!
+      tc1.send({ type: 'pvp_swing', swing: { off: 0, x: 0, y: 0 }, auto: true });
+      const acRes = await tc1.next((m) => m.type === 'pitch_result');
+      assert.notEqual(acRes.event.swing.off, 0);
+      assert.equal(acRes.auto, false);
+      await tc1.close();
+      await tc2.close();
+    } finally {
+      tWs.close();
+      tServer.closeAllConnections?.();
+      await new Promise((r) => tServer.close(r));
+    }
 
     // 5. Score a run then forfeit mid-inning -> final score preserves the run without double-counting
     if (rejoin.state.phase === 'batter_swing') {

@@ -471,11 +471,13 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
     const [minK, maxK] = spec.kmh ?? [135, 155];
     const effectiveLeft = activeSkill === 'reliever' ? 1 : left;
     const controlBonus = activeSkill === 'steel' || activeSkill === 'reliever' ? 0.35 : 0;
+    const slipLine = Math.min(0.98, 0.93 + 0.05 * effectiveLeft + controlBonus * 0.06);
     const noSlip = activeSkill === 'fireball' || (0.93 + 0.05 * effectiveLeft + controlBonus * 0.06) >= 1;
-    const slipAt = noSlip ? FULL : TAP + (FULL - TAP) * Math.min(0.98, 0.93 + 0.05 * effectiveLeft);
+    const slipAt = noSlip ? FULL : TAP + (FULL - TAP) * slipLine;
     if (activeSkill === 'steel') line(0, FULL, 42, 'rgba(56,189,248,0.45)');
     if (activeSkill === 'magic') line(0, FULL, 42, 'rgba(139,92,246,0.45)');
     if (activeSkill === 'fireball') line(0, FULL, 42, 'rgba(239,68,68,0.5)');
+    if (activeSkill === 'reliever') line(0, FULL, 42, 'rgba(74,222,128,0.45)');
     line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt';
     line(TAP, TAP + (slipAt - TAP) * 0.55, 16, '#6fae62');
     line(TAP + (slipAt - TAP) * 0.55, slipAt, 16, '#f29f05');
@@ -490,10 +492,13 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
     return;
   }
 
-  const gr = green(left) * greenScale;
+  const effectiveLeft = activeSkill === 'reliever' ? 1 : left;
+  const gr = green(effectiveLeft) * greenScale;
   const last = MARKS.at(-1) + gr;
   if (activeSkill === 'steel') line(0, FULL, 42, 'rgba(56,189,248,0.45)');
   if (activeSkill === 'magic') line(0, FULL, 42, 'rgba(139,92,246,0.45)');
+  if (activeSkill === 'fireball') line(0, FULL, 42, 'rgba(239,68,68,0.5)');
+  if (activeSkill === 'reliever') line(0, FULL, 42, 'rgba(74,222,128,0.45)');
   line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt'; line(TAP, Math.min(FULL, last), 16, OFF); if (last < FULL) line(last, FULL, 16, '#e0736a');
   for (const m of MARKS) line(Math.max(TAP, m - gr), Math.min(FULL, m + gr), 16, activeSkill === 'steel' ? '#38bdf8' : '#6fae62'); g.lineCap = 'round'; if (t) line(0, Math.min(FULL, t), 7, INK);
   MARKS.forEach((m, i) => { const [a, c] = at(m); say(WORDS.kinds[CHOICE[row][i]], a + (flat ? 0 : .8 * px), c - (flat ? 1.05 * px : 0), px, INK, flat ? 'center' : 'left'); });

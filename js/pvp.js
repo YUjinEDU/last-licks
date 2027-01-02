@@ -4,7 +4,13 @@ import * as bot from './bot.js';
 import { SPOTS } from './field.js';
 import { fresh } from './match.js';
 import { HOMER, pitch, stand } from './rules.js';
-import { batHomerScale, batSizeScale, pitchCostScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from './skills.js';
+import { SKILLS, batHomerScale, batSizeScale, isTakeConsumable, pitchCostScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from './skills.js';
+
+function cleanLoadout(raw) {
+  const bat = typeof raw?.bat === 'string' && Object.hasOwn(SKILLS, raw.bat) && SKILLS[raw.bat].role === 'bat' ? raw.bat : 'hawk';
+  const pitchSkill = typeof raw?.pitch === 'string' && Object.hasOwn(SKILLS, raw.pitch) && SKILLS[raw.pitch].role === 'pitch' ? raw.pitch : 'steel';
+  return { bat, pitch: pitchSkill };
+}
 
 export const PVP_INNINGS = 3;
 export const PVP_PITCH_STAMINA = 48; // tuned for 3-inning strategic game
@@ -57,8 +63,8 @@ export function createPvpMatch({
       { bat: skillQuota, pitch: skillQuota },
     ],
     players: [
-      { uid: p0.uid, nickname: p0.nickname, mmr: p0.mmr ?? 1000, loadout: { bat: p0.loadout?.bat || 'hawk', pitch: p0.loadout?.pitch || 'steel' }, batColor: p0.batColor ?? null },
-      { uid: p1.uid, nickname: p1.nickname, mmr: p1.mmr ?? 1000, loadout: { bat: p1.loadout?.bat || 'hawk', pitch: p1.loadout?.pitch || 'steel' }, batColor: p1.batColor ?? null },
+      { uid: p0.uid, nickname: p0.nickname, mmr: p0.mmr ?? 1000, loadout: cleanLoadout(p0.loadout), batColor: p0.batColor ?? null },
+      { uid: p1.uid, nickname: p1.nickname, mmr: p1.mmr ?? 1000, loadout: cleanLoadout(p1.loadout), batColor: p1.batColor ?? null },
     ],
     half: fresh(),
     books: [],
@@ -89,7 +95,8 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   const pIdx = pitcherIndex(m);
   if (m.players[pIdx].uid !== uid) return { ok: false, reason: 'not_pitcher' };
   if (![-1, 0, 1].includes(x) || ![-1, 0, 1].includes(y)) return { ok: false, reason: 'invalid_cell' };
-  const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number(hold) || bot.MARKS[0]));
+  const holdNum = Number(hold);
+  const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number.isFinite(holdNum) ? holdNum : bot.MARKS[0]));
   const selectedKind = typeof kind === 'string' && Object.hasOwn(bot.ALL_KINDS, kind) ? kind : null;
 
   let activeSkill = null;
@@ -124,24 +131,29 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false, enforce
   const pIdx = pitcherIndex(m);
   if (m.players[bIdx].uid !== uid) return { ok: false, reason: 'not_batter' };
 
-  let batterSkill = null;
-  if (useSkill && m.skillsLeft[bIdx].bat > 0) {
-    batterSkill = m.players[bIdx].loadout.bat;
-    m.skillsLeft[bIdx].bat--;
-  }
-
   let cleanSwing = null;
   if (swing && typeof swing === 'object') {
     let off = Number(swing.off), x = Number(swing.x), y = Number(swing.y);
     if (Number.isFinite(off) && Number.isFinite(x) && Number.isFinite(y) && Math.abs(off) <= 1.6 && Math.abs(x) <= 3 && Math.abs(y) <= 3) {
       if (enforceTiming) {
         const elapsedMs = performance.now() - (m.pendingPitch.sentAt ?? 0);
-        // Earliest legitimate client cut() is RELEASE(720ms) + 120ms = 840ms; contact around 720ms + travel - 100ms
-        const minContactMs = Math.max(600, Math.round((0.72 + (m.pendingPitch.thrown?.travel ?? 0.48) - 0.35) * 1000));
-        if (elapsedMs < 600 || (Math.abs(off) <= 0.12 && elapsedMs < minContactMs)) off = -0.35;
+        const travelMs = (m.pendingPitch.thrown?.travel ?? 0.48) * 1000;
+        // Legitimate client cut() is RELEASE(720ms) + 120ms = 840ms; contact around 720ms + travelMs.
+        const minContactMs = Math.max(680, Math.round(720 + travelMs - 180));
+        const maxContactMs = Math.round(720 + travelMs + 900);
+        if (elapsedMs < 650 || (Math.abs(off) <= 0.12 && (elapsedMs < minContactMs || elapsedMs > maxContactMs))) {
+          off = elapsedMs > maxContactMs ? 0.35 : -0.35;
+        }
       }
       cleanSwing = { off, x, y };
     }
+  }
+
+  let batterSkill = null;
+  const wantBatSkill = m.players[bIdx].loadout.bat;
+  if (useSkill && m.skillsLeft[bIdx].bat > 0 && (cleanSwing !== null || isTakeConsumable(wantBatSkill))) {
+    batterSkill = wantBatSkill;
+    m.skillsLeft[bIdx].bat--;
   }
 
   const { thrown, pitcherSkill } = m.pendingPitch;
@@ -151,6 +163,7 @@ export function submitPvpSwing(m, uid, { swing = null, useSkill = false, enforce
     homer: effectiveThrown.slip ? 0.02 : HOMER * batHomerScale(batterSkill, m.half),
     glove: 1.0,
     batScale: batSizeScale(batterSkill),
+    speedBoost: batterSkill === 'speed',
   });
 
   // Update half-inning & walk-off trim in final bottom inning

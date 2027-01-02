@@ -9,6 +9,38 @@ import { weekKey } from './store.js';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UID_RE = /^[a-zA-Z0-9:_-]{1,128}$/;
+const WEEK_PERIOD_RE = /^\d{4}-W\d{2}$/;
+const DAILY_PERIOD_RE = /^daily:\d{4}-\d{2}-\d{2}$/;
+const SEASON_PERIOD_RE = /^\d{4}-S[1-4]$/;
+
+function createRateLimiter() {
+  const buckets = new Map();
+  let lastPrune = Date.now();
+  return function check(key, max, windowMs) {
+    const now = Date.now();
+    if (now - lastPrune > 60_000) {
+      lastPrune = now;
+      for (const [k, v] of buckets.entries()) {
+        if (now - v.resetAt >= 0) buckets.delete(k);
+      }
+    }
+    let b = buckets.get(key);
+    if (!b || now >= b.resetAt) {
+      b = { count: 0, resetAt: now + windowMs };
+      buckets.set(key, b);
+    }
+    b.count++;
+    return b.count <= max;
+  };
+}
+
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
 
 function resolveCorsOrigin(req, corsOrigin) {
   if (!corsOrigin || corsOrigin === '*') return '*';
@@ -29,6 +61,7 @@ function sendJson(res, status, data, originHeader) {
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
   };
   if (originHeader !== '*') headers.Vary = 'Origin';
   res.writeHead(status, headers);
@@ -61,9 +94,11 @@ function bearerToken(req) {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
 }
 
-export function createApp({ auth, store, corsOrigin = '*' }) {
+export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null }) {
+  const rateLimit = createRateLimiter();
   return async function handle(req, res) {
     const originHeader = resolveCorsOrigin(req, corsOrigin);
+    const ip = clientIp(req);
     let url;
     try {
       url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -101,10 +136,15 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
         if (auth.mode !== 'dev' || !auth.issueDevToken) {
           return sendJson(res, 404, { error: 'not_found' }, originHeader);
         }
+        if (!rateLimit(`devlogin:${ip}`, 30, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const body = await readJson(req);
-        const uid = typeof body.uid === 'string' && body.uid.trim()
-          ? body.uid.trim().slice(0, 64)
-          : `dev_${crypto.randomBytes(6).toString('hex')}`;
+        const rawUid = typeof body.uid === 'string' && body.uid.trim() ? body.uid.trim().slice(0, 64) : null;
+        if (rawUid && (!UID_RE.test(rawUid) || /^__.*__$/.test(rawUid))) {
+          return sendJson(res, 400, { error: 'invalid_uid' }, originHeader);
+        }
+        const uid = rawUid || `dev_${crypto.randomBytes(6).toString('hex')}`;
         const isGuest = !!body.isGuest;
         let user = await store.getOrCreateUser(uid, { isGuest });
         if (typeof body.nickname === 'string' && body.nickname.trim()) {
@@ -118,22 +158,33 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
 
       // -------------------------------------------------------------- Public Leaderboard
       if (method === 'GET' && pathname === '/api/leaderboard') {
+        if (!rateLimit(`lb:${ip}`, 60, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const mode = searchParams.get('mode');
         if (mode !== 'bat' && mode !== 'pitch' && mode !== 'ranked') {
           return sendJson(res, 400, { error: 'invalid_mode' }, originHeader);
         }
         const rawPeriod = searchParams.get('period') || (mode === 'ranked' ? 'season' : 'week');
-        if (!/^[a-zA-Z0-9:_-]{1,32}$/.test(rawPeriod)) {
-          return sendJson(res, 400, { error: 'invalid_period' }, originHeader);
+        let period;
+        let periodLabel;
+        if (mode === 'ranked') {
+          if (rawPeriod === 'season') { period = seasonKey(); periodLabel = 'season'; }
+          else if (SEASON_PERIOD_RE.test(rawPeriod)) { period = rawPeriod; periodLabel = 'season'; }
+          else return sendJson(res, 400, { error: 'invalid_period' }, originHeader);
+        } else {
+          if (rawPeriod === 'all') { period = 'all'; periodLabel = 'all'; }
+          else if (rawPeriod === 'daily') { period = `daily:${utcDayKey()}`; periodLabel = 'daily'; }
+          else if (rawPeriod === 'week') { period = weekKey(); periodLabel = 'week'; }
+          else if (WEEK_PERIOD_RE.test(rawPeriod)) { period = rawPeriod; periodLabel = 'week'; }
+          else if (DAILY_PERIOD_RE.test(rawPeriod)) { period = rawPeriod; periodLabel = 'daily'; }
+          else return sendJson(res, 400, { error: 'invalid_period' }, originHeader);
         }
-        const period = mode === 'ranked'
-          ? (rawPeriod === 'season' ? seasonKey() : rawPeriod)
-          : (rawPeriod === 'all' ? 'all' : rawPeriod === 'daily' ? `daily:${utcDayKey()}` : rawPeriod === 'week' ? weekKey() : rawPeriod);
         const limit = Math.min(100, Math.max(1, Math.floor(Number(searchParams.get('limit')) || 50)));
         const entries = await store.getLeaderboard({ mode, period, limit });
         return sendJson(res, 200, {
           mode,
-          period: mode === 'ranked' ? 'season' : (['all', 'daily'].includes(rawPeriod) ? rawPeriod : 'week'),
+          period: periodLabel,
           periodKey: period,
           rulesVersion: RULES_VERSION,
           entries,
@@ -142,10 +193,13 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
 
       // -------------------------------------------------------------- Public Player Profile
       if (method === 'GET' && pathname.startsWith('/api/profile/')) {
+        if (!rateLimit(`prof:${ip}`, 60, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         let targetUid;
         try { targetUid = decodeURIComponent(pathname.slice('/api/profile/'.length)).trim(); }
         catch { return sendJson(res, 400, { error: 'invalid_uid' }, originHeader); }
-        if (!targetUid || targetUid.length > 128 || !/^[a-zA-Z0-9:_-]+$/.test(targetUid) || /^__.*__$/.test(targetUid)) {
+        if (!targetUid || !UID_RE.test(targetUid) || /^__.*__$/.test(targetUid)) {
           return sendJson(res, 400, { error: 'invalid_uid' }, originHeader);
         }
         const target = await store.getUser(targetUid);
@@ -180,7 +234,8 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
       }
 
       // -------------------------------------------------------------- Authenticated Routes
-      const identity = await auth.verifyToken(bearerToken(req));
+      const checkRevoked = method === 'DELETE' && pathname === '/api/me';
+      const identity = await auth.verifyToken(bearerToken(req), { checkRevoked });
       if (!identity) {
         return sendJson(res, 401, { error: 'unauthorized' }, originHeader);
       }
@@ -191,12 +246,18 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
       }
 
       if (method === 'GET' && pathname === '/api/history') {
+        if (!rateLimit(`hist:${identity.uid}`, 30, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const limit = Math.min(20, Math.max(1, Math.floor(Number(searchParams.get('limit')) || 10)));
         const items = await store.getMatchHistory(identity.uid, limit);
         return sendJson(res, 200, { items }, originHeader);
       }
 
       if (method === 'PATCH' && pathname === '/api/me') {
+        if (!rateLimit(`nick:${identity.uid}`, 10, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const body = await readJson(req);
         const v = validateNickname(body.nickname);
         if (!v.ok) return sendJson(res, 400, { error: v.reason }, originHeader);
@@ -205,11 +266,20 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
       }
 
       if (method === 'DELETE' && pathname === '/api/me') {
+        if (!rateLimit(`del:${identity.uid}`, 5, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
+        if (typeof onUserDeleted === 'function') {
+          try { onUserDeleted(identity.uid); } catch {}
+        }
         await store.deleteUser(identity.uid);
         return sendJson(res, 200, { ok: true, deleted: identity.uid }, originHeader);
       }
 
       if (method === 'POST' && pathname === '/api/records/sync') {
+        if (!rateLimit(`sync:${identity.uid}`, 15, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const body = await readJson(req);
         const user = await store.updateUser(identity.uid, (existing) => ({
           records: mergeRecords(body.records, existing.records, { serverAuthoritative: true }),
@@ -219,6 +289,9 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
       }
 
       if (method === 'POST' && pathname === '/api/challenge/start') {
+        if (!rateLimit(`cstart:${identity.uid}`, 20, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const body = await readJson(req);
         if (body.mode !== 'bat' && body.mode !== 'pitch') {
           return sendJson(res, 400, { error: 'invalid_mode' }, originHeader);
@@ -248,8 +321,11 @@ export function createApp({ auth, store, corsOrigin = '*' }) {
       }
 
       if (method === 'POST' && pathname === '/api/challenge/submit') {
+        if (!rateLimit(`csub:${identity.uid}`, 20, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
         const body = await readJson(req);
-        if (typeof body.sessionId !== 'string' || !Array.isArray(body.inputs)) {
+        if (typeof body.sessionId !== 'string' || !UUID_RE.test(body.sessionId) || !Array.isArray(body.inputs)) {
           return sendJson(res, 400, { error: 'invalid_payload' }, originHeader);
         }
         const session = await store.consumeSession(body.sessionId, identity.uid);

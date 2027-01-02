@@ -11,11 +11,12 @@ import { attachPvpWs } from './ws.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
 const PORT = Number(process.env.PORT) || 8080;
-const AUTH_MODE = process.env.AUTH_MODE || (process.env.FIREBASE_PROJECT_ID ? 'firebase' : 'dev');
-const STORAGE_MODE = process.env.STORAGE_MODE || (process.env.FIREBASE_PROJECT_ID ? 'firestore' : 'file');
+const IS_PROD = process.env.NODE_ENV === 'production';
+const AUTH_MODE = process.env.AUTH_MODE || (IS_PROD || process.env.FIREBASE_PROJECT_ID ? 'firebase' : 'dev');
+const STORAGE_MODE = process.env.STORAGE_MODE || (IS_PROD || process.env.FIREBASE_PROJECT_ID ? 'firestore' : 'file');
 const DATA_FILE = process.env.DATA_FILE || path.resolve(__dirname, '../.data/dev-store.json');
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
-const SERVE_STATIC = process.env.SERVE_STATIC ? process.env.SERVE_STATIC === '1' : AUTH_MODE === 'dev';
+const SERVE_STATIC = process.env.SERVE_STATIC ? process.env.SERVE_STATIC === '1' : (!IS_PROD && AUTH_MODE === 'dev');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,9 +29,15 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
+let pvpRef = null;
 const auth = await createAuth({ mode: AUTH_MODE });
 const store = await createStore({ mode: STORAGE_MODE, filePath: DATA_FILE });
-const apiHandler = createApp({ auth, store, corsOrigin: CORS_ORIGIN });
+const apiHandler = createApp({
+  auth,
+  store,
+  corsOrigin: CORS_ORIGIN,
+  onUserDeleted: (uid) => pvpRef?.purgeUser?.(uid),
+});
 
 const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
 const ALLOWED_FILES = new Set(['index.html', 'privacy.html', 'style.css']);
@@ -63,21 +70,36 @@ function serveStatic(req, res) {
     return res.end('Not found');
   }
   const ext = path.extname(full).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  if (req.method === 'HEAD') return res.end();
   const stream = fs.createReadStream(full);
   stream.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end(); });
   stream.pipe(res);
 }
 
 const server = http.createServer((req, res) => {
-  if (SERVE_STATIC && req.method === 'GET' && !(req.url || '').startsWith('/api/')) {
+  if (SERVE_STATIC && (req.method === 'GET' || req.method === 'HEAD') && !(req.url || '').startsWith('/api/')) {
     return serveStatic(req, res);
   }
   return apiHandler(req, res);
 });
 
-attachPvpWs(server, { auth, store });
+pvpRef = attachPvpWs(server, { auth, store });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[last-licks-server] listening on http://0.0.0.0:${PORT} (auth=${auth.mode}, storage=${store.mode}, static=${SERVE_STATIC}, ws=/ws)`);
 });
+
+function shutdown(signal) {
+  console.log(`[last-licks-server] received ${signal}, shutting down...`);
+  try { pvpRef?.close?.(); } catch {}
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref?.();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

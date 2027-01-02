@@ -9,7 +9,13 @@ function b64urlDecode(str) {
   return JSON.parse(Buffer.from(str, 'base64url').toString('utf8'));
 }
 
-export async function createAuth({ mode = 'dev', secret = process.env.DEV_AUTH_SECRET || 'last-licks-dev-secret' } = {}) {
+const DEV_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export async function createAuth({ mode = 'dev', secret = process.env.DEV_AUTH_SECRET || '' } = {}) {
+  if (mode === 'dev' && process.env.NODE_ENV === 'production' && !secret) {
+    throw new Error('DEV_AUTH_SECRET must be set when AUTH_MODE=dev in production');
+  }
+  const devSecret = secret || 'last-licks-dev-secret';
   if (mode === 'firebase') {
     const { initializeApp, getApps, applicationDefault } = await import('firebase-admin/app');
     const { getAuth } = await import('firebase-admin/auth');
@@ -22,10 +28,10 @@ export async function createAuth({ mode = 'dev', secret = process.env.DEV_AUTH_S
     const adminAuth = getAuth();
     return {
       mode: 'firebase',
-      async verifyToken(token) {
+      async verifyToken(token, { checkRevoked = false } = {}) {
         if (!token) return null;
         try {
-          const decoded = await adminAuth.verifyIdToken(token);
+          const decoded = await adminAuth.verifyIdToken(token, checkRevoked);
           const provider = decoded.firebase?.sign_in_provider || 'unknown';
           return {
             uid: decoded.uid,
@@ -40,7 +46,7 @@ export async function createAuth({ mode = 'dev', secret = process.env.DEV_AUTH_S
   }
 
   // Dev / local / test mode using HMAC-SHA256 signed tokens.
-  const sign = (payloadB64) => crypto.createHmac('sha256', secret).update(payloadB64).digest('base64url');
+  const sign = (payloadB64) => crypto.createHmac('sha256', devSecret).update(payloadB64).digest('base64url');
 
   return {
     mode: 'dev',
@@ -61,6 +67,7 @@ export async function createAuth({ mode = 'dev', secret = process.env.DEV_AUTH_S
       try {
         const payload = b64urlDecode(body);
         if (!payload?.uid) return null;
+        if (!Number.isFinite(payload.iat) || Date.now() - payload.iat > DEV_TOKEN_TTL_MS || payload.iat > Date.now() + 60_000) return null;
         return {
           uid: String(payload.uid),
           isGuest: !!payload.isGuest,

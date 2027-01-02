@@ -122,6 +122,14 @@ test('full Phase 1 API flow: health, auth, profile, records sync, challenge repl
     assert.equal(unaffordable.status, 200);
     assert.equal(unaffordable.data.user.records.unlockedSkills.includes('fireball'), false);
 
+    // Invalid sessionId format returns 400 instead of 500
+    const badSess = await req(srv.base, '/api/challenge/submit', {
+      method: 'POST',
+      token,
+      body: { sessionId: 'a/b', inputs: [] },
+    });
+    assert.equal(badSess.status, 400);
+
     // Invalid leaderboard period (Firestore path injection) returns 400
     const badPeriod = await req(srv.base, '/api/leaderboard?mode=bat&period=a/b');
     assert.equal(badPeriod.status, 400);

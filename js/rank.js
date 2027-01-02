@@ -30,14 +30,16 @@ export function expectedScore(ratingA, ratingB) {
 
 /** Update ELO ratings after a ranked match. Returns { winner, loser, delta }. */
 export function updateElo(winnerMmr, loserMmr, winnerGames = 0, loserGames = 0) {
-  const expW = expectedScore(winnerMmr, loserMmr);
+  const wMmr = Number.isFinite(winnerMmr) ? winnerMmr : START_MMR;
+  const lMmr = Number.isFinite(loserMmr) ? loserMmr : START_MMR;
+  const expW = expectedScore(wMmr, lMmr);
   const kW = winnerGames < 10 ? 40 : 32;
   const kL = loserGames < 10 ? 40 : 32;
   const gain = Math.max(8, Math.round(kW * (1 - expW)));
   const loss = Math.max(8, Math.round(kL * (1 - expW)));
   return {
-    winner: winnerMmr + gain,
-    loser: Math.max(100, loserMmr - loss),
+    winner: Math.min(5000, wMmr + gain),
+    loser: Math.max(100, lMmr - loss),
     gain,
     loss,
   };

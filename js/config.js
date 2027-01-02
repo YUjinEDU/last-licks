@@ -2,9 +2,24 @@
 // Override via window.LAST_LICKS_CONFIG or ?api=http://localhost:8080
 const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const injected = typeof window !== 'undefined' && window.LAST_LICKS_CONFIG ? window.LAST_LICKS_CONFIG : {};
+const PROD_HOST = typeof location !== 'undefined' && (location.hostname === 'last-licks-kr-26.web.app' || location.hostname === 'last-licks-kr-26.firebaseapp.com');
+
+function safeQueryOverride(name) {
+  if (PROD_HOST) return null;
+  const raw = params.get(name);
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+      return raw.replace(/\/$/, '');
+    }
+  } catch {}
+  return null;
+}
 
 function inferApiBase() {
-  if (params.get('api')) return params.get('api').replace(/\/$/, '');
+  const override = safeQueryOverride('api');
+  if (override) return override;
   if (injected.apiBase !== undefined) return injected.apiBase === null ? null : String(injected.apiBase).replace(/\/$/, '');
   if (typeof location === 'undefined') return null;
   // Same-origin when hosted on Firebase Hosting (*.web.app / *.firebaseapp.com) where /api/** rewrites to Cloud Run.
@@ -19,11 +34,9 @@ function inferApiBase() {
   return null;
 }
 
-const PROD_HOST = typeof location !== 'undefined' && (location.hostname === 'last-licks-kr-26.web.app' || location.hostname === 'last-licks-kr-26.firebaseapp.com');
-
 export const CONFIG = {
   apiBase: inferApiBase(),
-  wsBase: (params.get('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : '')).replace(/\/$/, '') || null,
+  wsBase: (safeQueryOverride('ws') || injected.wsBase || (PROD_HOST ? 'wss://last-licks-server-990178196397.asia-northeast3.run.app' : '')).replace(/\/$/, '') || null,
   // Loaded dynamically from Firebase Hosting's reserved /__/firebase/init.json in production (no hardcoded API key in git).
   firebase: injected.firebase ?? null,
   firebaseInitUrl: injected.firebaseInitUrl || (PROD_HOST ? '/__/firebase/init.json' : null),
