@@ -321,7 +321,7 @@ function fly(leaves) {
     high,
     arc: spec.arc ?? 1,
     bend: apart(thrown),
-    curveExp: thrown.magic ? 3.3 : (spec.exp ?? 2.4),
+    curveExp: thrown.magic ? 5.2 : (spec.exp ?? 2.4),
     wobble: !!spec.wobble,
     wobblePhase: (thrown.x * 3.1 + thrown.y * 1.7 + (thrown.kmh ?? 100) * 0.37) % (Math.PI * 2),
     tint,

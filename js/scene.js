@@ -160,9 +160,10 @@ export class Scene {
       const h = (u ** 0.85) * f.bounces;
       up = mix(up, 3 * s + Math.abs(Math.cos(h * Math.PI)) * 11 * s * (1 - 0.6 * u), clamp(u * 8) * clamp((1 - u) * 8));
     }
-    // Continuous Magnus acceleration parabola (p ~ 2.0-2.9) with optional per-pitch multi-harmonic knuckleball flutter.
+    // Peak-normalized break curve: decouples break TIMING (p: 1.9 early curve -> 4.8 late fork) from break AMPLITUDE ([bx, by] = exact peak px).
     const p = f.curveExp ?? 2.4;
-    const off = u - u ** p, [bx, by] = f.bend ?? [0, 0];
+    const uPeak = Math.pow(1 / p, 1 / (p - 1)), peak = uPeak - uPeak ** p || 1;
+    const off = (u - u ** p) / peak, [bx, by] = f.bend ?? [0, 0];
     let wx = 0, wy = 0;
     if (f.wobble) {
       const env = Math.sin(u * Math.PI), ph = f.wobblePhase ?? 0;
@@ -200,8 +201,8 @@ export class Scene {
       const f = this.ball[i];
       if (!f.trail || !f.t1 || t < f.t0) continue;
       const pts = [];
-      for (let k = 0; k < 14; k++) {
-        const pt = this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 13 * 0.999, t)).xy;
+      for (let k = 0; k < 20; k++) {
+        const pt = this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 19 * 0.999, t)).xy;
         pts.push(n(pt[0]) + ' ' + n(pt[1]));
       }
       out.push({ id: 'trail' + i, tint: f.tint, d: 'M' + pts.join('L'), width: f.tint ? 6 : 4.5, opacity: f.tint ? 0.85 : 0.65 });
