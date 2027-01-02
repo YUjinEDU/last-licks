@@ -315,13 +315,16 @@ function windUp(t) {
 function fly(leaves) {
   const c = scene.players[2], home = cross + thrown.travel * .3, { to, high } = over(thrown); ready(scene, cross - .5, cross - .1);
   const spec = bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast;
-  const tint = thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : (spec.color || null);
+  const tunnel = thrown.magic ? Math.max(0.62, spec.tunnel ?? 0) : (spec.tunnel ?? 0);
+  // When batting, keep the trail neutral (no color-spoiling fork/slider out of the pitcher's hand!).
+  const tint = g.top ? (thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : (spec.color || null)) : null;
   scene.fly(leaves, cross, to, {
     trail: true,
     high,
     arc: spec.arc ?? 1,
     bend: apart(thrown),
     curveExp: thrown.magic ? 5.2 : (spec.exp ?? 2.4),
+    tunnel,
     wobble: !!spec.wobble,
     wobblePhase: (thrown.x * 3.1 + thrown.y * 1.7 + (thrown.kmh ?? 100) * 0.37) % (Math.PI * 2),
     tint,
