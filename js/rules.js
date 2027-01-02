@@ -7,9 +7,9 @@ import { readEvent } from './play.js';
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
 
-const MISS = 0.1, TURN = 420, PULL = 20;          // a swing further off than this misses; degrees for each second early or late; degrees an inside pitch goes to the left
-const SOLID = 0.038, FAIR = 0.066;                // how far from the best moment
-export const HOMER = 0.012;                       // the same for a home run by the player; the other teams have less room
+const MISS = 0.118, TURN = 420, PULL = 20;        // balanced 1x real-time swing window (no slow-motion)
+const SOLID = 0.046, FAIR = 0.076;                // how far from the best moment
+export const HOMER = 0.020;                       // ~±20ms (> 1 frame at 60Hz) for crisp 1x real-time batting
 /** The way of the bat in cells: half its height, how far it goes beyond its best spot, and how large the ball is. They touch in the picture whenever they touch here. */
 export const PATH = { half: 0.5, end: 0.5, ball: 0.4 };
 const FREE = { x: 0.6, y: 0.5 }, COST = 0.03;     // cells off the best spot that cost nothing; what each cell more costs, as if the swing were so many s further off
@@ -58,9 +58,9 @@ export function field(ball, spots, glove = 1) {
     return { who, spot, caught: false, bases: corner && ball.hard ? 2 : 1 };
   }
   const feet = ball.feet ?? 240;
-  const bases = (feet >= 315 && gap >= 90) || (corner && feet >= 295 && gap >= 78)
+  const bases = (feet >= 305 && gap >= 82) || (corner && feet >= 285 && gap >= 72)
     ? 3
-    : (feet >= 275 && gap >= 76) || (corner && feet >= 250) || gap >= 92
+    : (feet >= 270 && gap >= 74) || (corner && feet >= 248) || gap >= 90
       ? 2
       : 1;
   return { who, spot, caught: false, bases };

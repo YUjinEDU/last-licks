@@ -45,12 +45,12 @@ export function size() {
   g.canvas.width = W * dpr; g.canvas.height = H * dpr;
   const w = tall ? 780 : Math.max(1200, 900 * W / H), h = w * H / W, low = h - 900;
   wide = tall ? { ...CAMERAS.tall, w, h, cy: 500 + low * .5 } : { ...CAMERAS.wide, w, h, cx: w / 2, cy: 492 + low };
-  if (tall) {                                     // a tall screen: look down cleanly with deeper pitcher-to-plate sightline
-    const top = h * .24, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 20, back: 50, up: 132, zoom: 680 * k, cx: 390, cy: 0, body: 128 * Math.max(.75, k) };
+  if (tall) {                                     // a tall screen: camera tight behind the catcher for a long pitcher-to-plate sightline
+    const top = h * .28, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 15, back: 28, up: 88, zoom: 620 * k, cx: 390, cy: 0, body: 120 * Math.max(.75, k) };
     near.cy = top - project(near, HOME)[1];
     mound = { w, h, pitch: 12, back: 92, up: 24, zoom: 620 * k, cx: 390, cy: h * 0.44, body: 128 * Math.max(.75, k), reverse: true };
   } else {
-    near = { w, h, pitch: 15, back: 72, up: 36, zoom: 960, cx: w / 2, cy: 330 + low, body: 146 };
+    near = { w, h, pitch: 12, back: 34, up: 26, zoom: 880, cx: w / 2, cy: 265 + low * .55, body: 138 };
     mound = { w, h, pitch: 10, back: 92, up: 22, zoom: 860, cx: w / 2, cy: h * 0.47, body: 146, reverse: true };
   }
   const makeZone = (c, uScale) => {
@@ -320,7 +320,7 @@ function homeGrandstand(info) {
 }
 
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
-function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
+function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, timingProg = null }) {
   const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
   g.globalAlpha = .8 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
   g.globalAlpha = .35 * alpha; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
@@ -356,6 +356,22 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
       g.moveTo(bx, by - ry); g.lineTo(bx, by - ry * 0.45);
       g.moveTo(bx, by + ry * 0.45); g.lineTo(bx, by + ry);
       g.stroke();
+    }
+  }
+  // Shrinking timing ring: tightens around pitch spot when visible, or around the whole zone in pro/PvP (zero location leak!).
+  if (timingProg !== null && timingProg >= 0 && timingProg <= 1.25) {
+    const sweet = timingProg >= 0.90 && timingProg <= 1.08;
+    const shrink = Math.max(0.92, 1 + Math.max(0, 1 - timingProg) * 2.1);
+    g.globalAlpha = (sweet ? 0.92 : 0.42 + 0.35 * Math.min(1, timingProg)) * alpha;
+    g.strokeStyle = sweet ? '#facc15' : nightMode ? '#7dd3fc' : INK;
+    g.lineWidth = sweet ? 6 : 3.2;
+    if (ball) {
+      const at = place(ball), bx = x + at.x * a, by = y - at.y * c;
+      g.beginPath(); g.ellipse(bx, by, PATH.ball * a * shrink, PATH.ball * c * shrink, 0, 0, 7); g.stroke();
+    } else {
+      g.setLineDash([10, 8]);
+      g.beginPath(); g.ellipse(x, y, w * 0.72 * shrink, h * 0.72 * shrink, 0, 0, 7); g.stroke();
+      g.setLineDash([]);
     }
   }
   g.globalAlpha = 1;

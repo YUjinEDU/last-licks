@@ -929,7 +929,8 @@ function plate(s) {
   if (!g.top) {
     const showRing = !isPro || skillArmed === 'hawk' || thrown?.hawk;
     const ball = !showRing || !thrown ? null : way < (thrown.shows ?? 0) ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
-    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball };
+    const timingProg = mode === 'pitch' && thrown?.travel && s >= RELEASE ? way : null;
+    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball, timingProg };
   }
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
   const hideGuess = isPro && !came && !live;
