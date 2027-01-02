@@ -51,6 +51,7 @@ export function verifyChallenge({ mode, seed, inputs }) {
   let g = start(mode);
   const salt = rand() * 1000;
   const past = [];
+  let lastBatPitch = null;
   const timingSamples = [];
 
   for (let i = 0; i < inputs.length; i++) {
@@ -61,7 +62,8 @@ export function verifyChallenge({ mode, seed, inputs }) {
     const spots = stand(HOME, g.half.batter, salt + g.inning * 40);
 
     if (mode === 'bat') {
-      const thrown = bot.quicker(g.half.batter, g.half, rand);
+      const thrown = bot.quicker(g.half.batter, g.half, rand, lastBatPitch);
+      lastBatPitch = thrown;
       let swung = null;
       if (input !== null && input !== undefined) {
         if (
@@ -86,8 +88,8 @@ export function verifyChallenge({ mode, seed, inputs }) {
       if (
         !input ||
         typeof input !== 'object' ||
-        ![-1, 0, 1].includes(input.x) ||
-        ![-1, 0, 1].includes(input.y) ||
+        !isFiniteInRange(input.x, -1.9, 1.9) ||
+        !isFiniteInRange(input.y, -2.1, 2.1) ||
         !isFiniteInRange(input.hold, bot.TAP, bot.FULL + 0.05)
       ) {
         return { ok: false, reason: 'invalid_pitch_input', at: i };

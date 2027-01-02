@@ -41,10 +41,11 @@ function simulateBatInputs(seed, { robotic = false } = {}) {
   let g = start('bat');
   const salt = rand() * 1000;
   const inputs = [];
-  let idx = 0;
+  let idx = 0, lastBatPitch = null;
   while (!g.end) {
     const spots = stand(HOME, g.half.batter, salt + g.inning * 40);
-    const thrown = bot.quicker(g.half.batter, g.half, rand);
+    const thrown = bot.quicker(g.half.batter, g.half, rand, lastBatPitch);
+    lastBatPitch = thrown;
     const p = place(thrown);
     const off = robotic ? 0.0 : ((idx % 7) - 3) * 0.014;
     const swung = thrown.ball ? null : { off, x: p.x, y: p.y };

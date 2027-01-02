@@ -86,7 +86,10 @@ export const apart = (pitch) => {
 const cells = (px, py) => { const z = curZone(), c = curNear(), k = c.w / innerWidth; return { x: px * k / z.a, y: -py * k / z.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });
 /** Where a point of the page is, in cells from the middle of the zone. */
 const spot = (px, py) => { const z = curZone(), p = cells(px, py), o = { x: z.x / z.a, y: -z.y / z.c }; return { x: p.x - o.x, y: p.y - o.y }; };
-/** The cell a point of the page belongs to. The whole screen counts, so that a thumb need not cover the ball, and for a thumb the middle is wider than it is drawn. */
+/** Continuous free-aim pitching coordinate (borderline corners & intentional chase balls allowed). */
+const pitchReached = ({ x, y }) => ({ x: Math.min(1.85, Math.max(-1.85, x)), y: Math.min(2.05, Math.max(-2.05, y)) });
+export const pitchAt = (px, py) => pitchReached(spot(px, py));
+/** The cell a point of the page belongs to (kept for compatibility). */
 export function cellAt(px, py, thumb) { const p = spot(px, py), to = (v) => Math.abs(v) < (thumb ? .8 : .5) ? 0 : Math.sign(v); return { x: to(p.x), y: to(p.y) }; }
 /** The bat under a point of the page, and a bat that is moved along with a thumb, by so many pixels. */
 export const batAt = (px, py) => reached(spot(px, py)), moved = (bat, px, py) => { const by = cells(px, py); return reached({ x: bat.x + by.x, y: bat.y + by.y }); }, cellDelta = (px, py) => cells(px, py);
@@ -326,7 +329,7 @@ function homeGrandstand(info) {
 function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
   const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
   g.globalAlpha = .46 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
-  g.globalAlpha = .4 * alpha; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
+  g.globalAlpha = .26 * alpha; g.strokeStyle = INK; g.lineWidth = 1.6; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
   g.globalAlpha = alpha; g.lineWidth = 4; box(x - w, y - h, x + w, y + h, 10); g.stroke();
   if (bat) {
     const end = x + (bat.x + PATH.end * batScale) * a, [top, low] = [1, -1].map((v) => y - (bat.y + v * PATH.half * batScale) * c);
@@ -346,7 +349,9 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
       g.beginPath(); g.ellipse(bx, by, PATH.ball * a * 1.45, PATH.ball * c * 1.45, 0, 0, 7); g.stroke();
       g.globalAlpha = alpha;
     }
-    for (const [width, ink] of ball.ball ? [[17, INK], [9, OFF]] : ball.magic ? [[16, '#f472b6'], [7, '#7c3aed']] : [[15, WHITE], [6, inks.field]]) {
+    const outsideRing = !!ball.ball || Math.abs(at.x) > 1.5 || Math.abs(at.y) > 1.5;
+    const borderline = !outsideRing && (Math.abs(at.x) >= 1.1 || Math.abs(at.y) >= 1.1);
+    for (const [width, ink] of outsideRing ? [[15, INK], [8, OFF]] : ball.magic ? [[16, '#f472b6'], [7, '#7c3aed']] : borderline ? [[15, WHITE], [6, '#0284c7']] : [[15, WHITE], [6, inks.field]]) {
       g.lineWidth = width; g.strokeStyle = ink; g.beginPath(); g.ellipse(bx, by, PATH.ball * a, PATH.ball * c, 0, 0, 7); g.stroke();
     }
     if (activeSkill === 'hawk' || ball.hawk) {
@@ -407,7 +412,8 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
   if (activeSkill === 'reliever') line(0, FULL, 42, 'rgba(74,222,128,0.45)');
   line(0, FULL, 34, haloInk()); line(0, FULL, 24, lineInk()); g.lineCap = 'butt'; line(TAP, Math.min(FULL, last), 16, OFF); if (last < FULL) line(last, FULL, 16, '#e0736a');
   for (const m of MARKS) line(Math.max(TAP, m - gr), Math.min(FULL, m + gr), 16, activeSkill === 'steel' ? '#38bdf8' : '#6fae62'); g.lineCap = 'round'; if (t) line(0, Math.min(FULL, t), 7, INK);
-  MARKS.forEach((m, i) => { const [a, c] = at(m); say(WORDS.kinds[CHOICE[row][i]], a + (flat ? 0 : .8 * px), c - (flat ? 1.05 * px : 0), px, INK, flat ? 'center' : 'left'); });
+  const rowKey = row > 0.5 ? 1 : row < -0.5 ? -1 : 0;
+  MARKS.forEach((m, i) => { const [a, c] = at(m); say(WORDS.kinds[CHOICE[rowKey][i]], a + (flat ? 0 : .8 * px), c - (flat ? 1.05 * px : 0), px, INK, flat ? 'center' : 'left'); });
   const [a, c] = at(flat ? (Math.min(FULL, last) + FULL) / 2 : FULL); say(WORDS.hangs, a, c + (flat ? 1.05 : -1) * px, px * .85, RED);
 }
 

@@ -26,34 +26,53 @@ export function meet(off, bat, thrown, homer = HOMER, batScale = 1) {
   const p = place(thrown);
   const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + p.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
   if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (thrown.ball ? MISS / 2 : w.y ? FAIR : MISS)) return { type: 'miss' };
-  if (Math.abs(turn) > 45) return { type: 'foul', turn };
-  // Physics-based contact model: timing `off` controls spray angle & quality symmetrically; vertical offset `y` drives launch angle; horizontal offset `x` scales exit velocity.
+  if (Math.abs(turn) > 45) {
+    const style = Math.abs(y) > 0.4 ? 'back' : Math.abs(turn) > 62 ? 'slice' : 'tip';
+    return { type: 'foul', turn, style, ev: Math.round(100 + Math.max(0, 1 - by / (MISS * 1.2)) * 55) };
+  }
+  // Physics-based contact model: timing `off` controls spray angle & quality symmetrically; vertical offset `y` drives launch angle; horizontal offset `x` & pitch speed scale exit velocity.
   const q = Math.max(0, Math.min(1, 1 - by / (MISS * 1.15)));
   const effQ = q * (w.x ? 0.65 : 1) * (thrown.ball ? 0.8 : 1);
+  const pitchBonus = ((thrown.kmh ?? 145) - 145) * 0.25;
   const hard = q >= 0.48 && !w.x && !thrown.ball;
   const rawLa = 15 + y * 44 + off * 35;
   const la = Math.round(rawLa);
-  const ev = Math.round(108 + effQ * 68);
-  // Barrel reward: dead-center contact on time guarantees a home run.
+  const ev = Math.round(Math.max(92, Math.min(192, 108 + effQ * 68 + pitchBonus)));
+  // Barrel reward: dead-center contact on time guarantees a home run with dynamic distance (368..458 ft).
   if (!w.x && !w.y && by <= homer) {
-    return { type: 'homer', turn, feet: 440, la: Math.max(22, Math.min(34, la + 12)), ev: Math.round(168 + q * 18) };
+    const hrLa = Math.max(22, Math.min(34, la + 12));
+    const hrEv = Math.round(Math.max(162, Math.min(194, 168 + q * 18 + pitchBonus)));
+    const distU = Math.max(0, Math.min(1, 0.5 * q + 0.5 * (1 - Math.abs(hrLa - 28) / 14)));
+    return { type: 'homer', style: hrEv >= 178 ? 'bomb' : 'barrel', turn, feet: Math.round(mix(368, 458, distU)), la: hrLa, ev: hrEv };
   }
   // Jammed contact (near the handle, w.x < 0 or x <= -0.85) cannot produce clean line drives.
-  if ((w.x < 0 || x <= -0.85) && rawLa < 24) return { type: 'ground', turn, hard: false, la: Math.min(8, la), ev };
+  if ((w.x < 0 || x <= -0.85) && rawLa < 24) {
+    return { type: 'ground', style: rawLa < -5 ? 'chopper' : 'roller', turn, hard: false, la: Math.min(8, la), ev };
+  }
   // Chasing balls outside the zone tends to produce weak grounders/pops on late/early swings.
   if (thrown.ball && Math.abs(off) > 0.032) {
-    return off < 0 ? { type: 'ground', turn, hard: false, la: Math.min(8, la), ev } : { type: 'pop', turn, feet: mix(105, 145, effQ), la: Math.max(50, la), ev };
+    return off < 0
+      ? { type: 'ground', style: 'chopper', turn, hard: false, la: Math.min(8, la), ev }
+      : { type: 'pop', style: 'infield', turn, feet: mix(105, 145, effQ), la: Math.max(50, la), ev };
   }
-  if (rawLa < 9) return { type: 'ground', turn, hard, la, ev };
-  if (rawLa < 24) return { type: 'line', turn, feet: mix(175, 315, effQ), hard, la, ev };
+  if (rawLa < 9) {
+    const style = hard ? 'worm' : rawLa < -6 ? 'chopper' : 'roller';
+    return { type: 'ground', style, turn, hard, la, ev };
+  }
+  if (rawLa < 24) {
+    const feet = mix(175, 315, effQ);
+    return { type: 'line', style: hard ? 'rocket' : 'flare', turn, feet, hard, la, ev };
+  }
   if (rawLa < 48) {
     const feet = mix(200, 355, effQ);
     if (!thrown.ball && !w.x && feet >= 348 && rawLa <= 36) {
-      return { type: 'homer', turn, feet: Math.round(mix(385, 430, (feet - 348) / 12)), la, ev: Math.max(162, ev) };
+      return { type: 'homer', style: 'wall', turn, feet: Math.round(mix(368, 430, (feet - 348) / 12)), la, ev: Math.max(160, ev) };
     }
-    return { type: 'fly', turn, feet, hard, la, ev };
+    const style = feet >= 318 ? 'wall' : feet >= 265 ? 'gapper' : 'lazy';
+    return { type: 'fly', style, turn, feet, hard, la, ev };
   }
-  return { type: 'pop', turn, feet: mix(105, 165, effQ), la, ev };
+  const feet = mix(105, 165, effQ);
+  return { type: 'pop', style: feet >= 150 ? 'bloop' : 'infield', turn, feet, la, ev };
 }
 
 const at = (turn, feet) => [Math.sin(turn * Math.PI / 180) * feet, Math.cos(turn * Math.PI / 180) * feet];
@@ -150,7 +169,7 @@ export function pitch(half, swing, thrown, spots, { homer, glove, batScale = 1, 
   }
   const [code, short] = score(ball, got, half), play = readEvent(code);
   if (!play.ok) throw new Error(code);
-  return { ball, code, short, play: { ...play, spot: got.spot, needs: [1, 2, 3].filter((b) => half.bases[b - 1]) }, half: { ...after(half, play), batter: half.batter + 1, book: [...half.book, short] } };
+  return { ball, code, short, play: { ...play, spot: got.spot, meta: { type: ball.type, style: ball.style, ev: ball.ev, la: ball.la, hard: ball.hard, feet: ball.feet }, needs: [1, 2, 3].filter((b) => half.bases[b - 1]) }, half: { ...after(half, play), batter: half.batter + 1, book: [...half.book, short] } };
 }
 
 const ROOM = [[7, 34, 26], [8, 38, 20], [9, 34, 26], [4, 13, 8], [6, 13, 8], [3, 7, 7], [5, 7, 7]];

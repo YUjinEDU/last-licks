@@ -14,7 +14,7 @@ import { COSMETICS, SKILLS, batHomerScale, batSizeScale, isTakeConsumable, pitch
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellAt, cellDelta, clearCelebration, draw, hasCelebration, inks, look, mine, moved, over, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
+import { INK, RED, apart, batAt, cellDelta, clearCelebration, draw, hasCelebration, inks, look, mine, moved, over, pitchAt, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
@@ -179,7 +179,7 @@ function board() {
 // soon: the cell of a press that came before its time and still lasts. thumb: whether the player has a touch screen. hint: what to say when the last word has been read.
 // Times in a pitch are s from t0, on the clock of clock(). cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was when it came down, and the bat or the cell then. swung: the swing { off, x, y } of whoever bats, null if there is none.
 let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
-let past = [], want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+let past = [], lastBotPitch = null, want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
 const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
 
 let cutinTimer = null;
@@ -257,7 +257,7 @@ function begin(kind, team, session = null, daily = false) {
   challengeSession = session; challengeInputs = []; isDailyRun = !!daily;
   skillUses = kind === 'match' ? { bat: 1, pitch: 1 } : { bat: 0, pitch: 0 }; skillArmed = null;
   rand = createRng(session?.seed ?? (daily ? dailySeed(kind) : randomSeed()));
-  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
+  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; lastBotPitch = null; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
   const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
   board(); updateSkillBtn(); pause(...(kind === 'match' ? W.first(called(team)) : daily ? [W.dailyTag, W[kind][1]] : W[kind]));
 }
@@ -300,7 +300,7 @@ function next(t) {
     renderPitchBar();
     return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || g.left.me < .5 && tell('tired', 1) || tell('read', 1) || tell('others', 1) || tell('yellow', 1) || tell(thumb ? 'where' : 'keys', 1));
   }
-  cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve', 'cutter', 'fork', 'knuckle'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand);
+  cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve', 'cutter', 'fork', 'knuckle'].includes(lastBotPitch?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand, lastBotPitch) : bot.throws(g.team, g.left.them, half, rand, lastBotPitch); lastBotPitch = thrown;
   if (skillArmed === 'hawk') thrown = viewPitchWithSkill(thrown, 'hawk');
   cross = RELEASE + thrown.travel; mode = 'pitch'; updateSkillBtn();
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
@@ -423,7 +423,13 @@ function settle(s, t) {
   if (!field && swung) bring(s + .08);
   if (!r.play) {                                  // nothing in play
     mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
-    if (r.ball.type === 'foul') { const a = r.ball.turn * Math.PI / 180; scene.fly(s, s + .7, [Math.sin(a) * 190, Math.cos(a) * 190], { arc: 60, leaves: true }); scene.gone = s + .7; sound.play.crack(0); }
+    if (r.ball.type === 'foul') {
+      const a = r.ball.turn * Math.PI / 180;
+      const fArc = r.ball.style === 'back' ? 88 : r.ball.style === 'slice' ? 42 : 58;
+      const fDist = r.ball.style === 'back' ? 140 : r.ball.style === 'slice' ? 210 : 180;
+      scene.fly(s, s + .7, [Math.sin(a) * fDist, Math.cos(a) * fDist], { arc: fArc, leaves: true });
+      scene.gone = s + .7; sound.play.crack(0);
+    }
     else { if (swung) sound.play.whiff(); sound.play.glove(Math.max(0, cross + .15 - s)); }
     word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul'); if (r.out && field) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
     if (r.out) scene.players.B.pose(s + .2, s + .5, { lean: .25, bend: .5, tall: .9 });
@@ -1018,7 +1024,7 @@ document.body.dataset.away = W.paused;
 document.addEventListener('visibilitychange', () => document.hidden ? leave() : back());
 addEventListener('blur', leave); addEventListener('focus', back);
 
-const free = (e) => mode === 'menu' || mode === 'pvp_wait' || (e.target !== fieldCanvas && (e.target.closest?.('nav') || e.target.closest?.('#panel') || e.target.closest?.('#card') || e.target.closest?.('#challenge-toast') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'))), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? cellAt(e.clientX, e.clientY, !mouse(e)) : batAt(e.clientX, e.clientY);
+const free = (e) => mode === 'menu' || mode === 'pvp_wait' || (e.target !== fieldCanvas && (e.target.closest?.('nav') || e.target.closest?.('#panel') || e.target.closest?.('#card') || e.target.closest?.('#challenge-toast') || e.target.closest?.('#skill-btn') || e.target.closest?.('#cam-btn') || e.target.closest?.('#pitch-bar') || e.target.closest?.('#emote-bar'))), mouse = (e) => e.pointerType === 'mouse', at = (e) => g.top ? pitchAt(e.clientX, e.clientY) : batAt(e.clientX, e.clientY);
 /** The press that brings the player back to the page is not a pitch or a swing. */
 const waking = () => { back(); return now() - woke < .3; };
 // My bat: mouse carries + click swings. On touch: one-thumb drag+release OR two-thumb (1st thumb aims, 2nd thumb taps to swing!).
@@ -1046,10 +1052,13 @@ addEventListener('pointerdown', (e) => {
     if (thumb && g.top) grip = { x: e.clientX, y: e.clientY, bat: at(e) };
   }
 });
-/** A thumb that pressed the wrong cell slides to the right one before it is lifted: more than half a cell counts. */
+/** Continuous free-aim thumb slide while holding to pitch (small deadzone suppresses finger tremor). */
 function slide(e) {
-  grip ??= { x: e.clientX, y: e.clientY, bat: cell }; const by = cellDelta(e.clientX - grip.x, e.clientY - grip.y), to = (k) => clamp(grip.bat[k] + Math.round(by[k]), -1, 1), x = to('x'), y = to('y');
-  if (x !== cell.x || y !== cell.y) { thrown = cell = { x, y }; catcher(evTime(e) - t0); buzz(6); }
+  grip ??= { x: e.clientX, y: e.clientY, bat: cell };
+  const by = cellDelta(e.clientX - grip.x, e.clientY - grip.y);
+  if (Math.hypot(by.x, by.y) < 0.08) return;
+  const x = clamp(grip.bat.x + by.x, -1.85, 1.85), y = clamp(grip.bat.y + by.y, -2.05, 2.05);
+  if (Math.hypot(x - cell.x, y - cell.y) >= 0.05) { thrown = cell = { x, y }; catcher(evTime(e) - t0); }
 }
 function carry(e) { if (!thumb) return cell = batAt(e.clientX, e.clientY); if (e.pointerId !== finger) return; grip ??= { x: e.clientX, y: e.clientY, bat: cell }; cell = moved(grip.bat, e.clientX - grip.x, e.clientY - grip.y); }
 // Never let free(e) swallow pointermove/pointerup once a field drag (`finger`) is already in progress!
@@ -1079,8 +1088,10 @@ addEventListener('keydown', (e) => {
   if (mode === 'menu' && !$('card').hidden && e.target === document.body && ['Space', 'Enter'].includes(e.code)) return $('more').click();
   if (mode !== 'menu' && WAYS[e.code]) {
     e.preventDefault();
-    const to = (k) => clamp(Math.round(cell[k]) + WAYS[e.code]['xy'.indexOf(k)], -1, 1);
-    cell = { x: to('x'), y: to('y') };
+    const step = 0.5;
+    const x = clamp(cell.x + WAYS[e.code][0] * step, -1.85, 1.85);
+    const y = clamp(cell.y + WAYS[e.code][1] * step, -2.05, 2.05);
+    cell = { x, y };
     if (mode === 'hold' && g?.top) { thrown = cell; catcher(evTime(e) - t0); }
   }
   if (mode !== 'menu' && e.code === 'Digit0') {

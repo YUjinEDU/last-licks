@@ -94,7 +94,8 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   if (m.phase !== 'pitch_select') return { ok: false, reason: 'wrong_phase' };
   const pIdx = pitcherIndex(m);
   if (m.players[pIdx].uid !== uid) return { ok: false, reason: 'not_pitcher' };
-  if (![-1, 0, 1].includes(x) || ![-1, 0, 1].includes(y)) return { ok: false, reason: 'invalid_cell' };
+  const px = Number(x), py = Number(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py) || Math.abs(px) > 1.9 || Math.abs(py) > 2.1) return { ok: false, reason: 'invalid_cell' };
   const holdNum = Number(hold);
   const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number.isFinite(holdNum) ? holdNum : bot.MARKS[0]));
   const selectedKind = typeof kind === 'string' && Object.hasOwn(bot.ALL_KINDS, kind) ? kind : null;
@@ -105,7 +106,7 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
     m.skillsLeft[pIdx].pitch--;
   }
 
-  const thrown = throwWithSkill({ x, y }, clampedHold, m.left[pIdx], activeSkill, selectedKind);
+  const thrown = throwWithSkill({ x: px, y: py }, clampedHold, m.left[pIdx], activeSkill, selectedKind);
   // Pure real-time PvP: no slow-motion, no pitch-location preview (unless Hawk Eye skill is activated)
   const pvpThrown = {
     ...thrown,

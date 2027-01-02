@@ -61,10 +61,11 @@ test('verifyChallenge deterministically replays bat challenge and detects roboti
   const inputs = [];
 
   // Play a realistic bat challenge with human-like slight jitter
-  let idx = 0;
+  let idx = 0, lastBatPitch = null;
   while (!g.end) {
     const spots = stand(HOME, g.half.batter, salt + g.inning * 40);
-    const thrown = bot.quicker(g.half.batter, g.half, rand);
+    const thrown = bot.quicker(g.half.batter, g.half, rand, lastBatPitch);
+    lastBatPitch = thrown;
     const p = place(thrown);
     const swung = thrown.ball ? null : { off: ((idx % 7) - 3) * 0.015, x: p.x, y: p.y };
     inputs.push(swung);
