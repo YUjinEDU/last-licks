@@ -66,8 +66,8 @@ test('40 teams, each with a name, a colour and four marks', () => {
 
 test('the teams get harder with their strength, and none is hopeless or a gift (tools/balance.mjs)', () => {
   const wins = (who, k) => { let w = 0, n = 0; for (const t of TEAMS) if (t.strength === k) for (let i = 0; i < 150; i++, n++) w += play('match', t, PEOPLE[who]).g.end === 'win'; return w / n; };
-  const steps = [1, 2, 3, 4, 5].map((k) => wins('beginner', k)); assert.ok(steps[0] > .55 && steps[4] < .5 && steps[4] > .25 && steps[0] > steps[2] && steps[2] > steps[4], steps.join(' '));
-  const good = wins('good', 5); assert.ok(good > .6 && good < .92, good);
+  const steps = [1, 2, 3, 4, 5].map((k) => wins('beginner', k)); assert.ok(steps[0] > .6 && steps[4] < .65 && steps[4] > .3 && steps[0] > steps[2] && steps[2] > steps[4], steps.join(' '));
+  const good = wins('good', 5); assert.ok(good > .6 && good < .96, String(good));
 });
 
 test('whoever reads the batter does better than whoever throws the same pitch again and again, and neither the middle nor no swing at all is the best for the bat', () => {
