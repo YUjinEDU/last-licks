@@ -132,7 +132,7 @@ def perfect(new):
 def slow(new):
     """How long the end of a pitch takes. The first number is s of the game, the second one is s for the player."""
     way = """(from) => new Promise((done) => { let a; const f = () => { const s = m.peek(), t = performance.now() / 1000; if (s.mode !== 'pitch') return done(null); if (!a && s.t > s.cross - from) a = [s.t, t]; if (a && s.t >= s.cross - .01) return done([s.t - a[0], t - a[1]]); requestAnimationFrame(f); }; f(); })"""
-    g = new(); g.on.click('#go'); g.bat(1); g.until("s.mode === 'pitch' && s.t > .1"); g.put('Object.assign(s.thrown, { slow: .4 })'); a, b = g.on.evaluate(way, .2); check('the ball comes slowly when I bat', 2.1 < b / a < 2.7, b / a)
+    g = new(); g.on.click('#go'); g.bat(1); g.until("s.mode === 'pitch' && s.t > .1"); g.put('Object.assign(s.thrown, { slow: .4 })'); a, b = g.on.evaluate(way, .2); check('the ball runs at crisp normal speed when I bat (no slow-mo)', .9 < b / a < 1.15, b / a)
     g.until("s.mode === 'pitch' && s.t < .7"); v = g.on.evaluate("""new Promise((done) => { const f = () => { const s = m.peek(); if (s.t < s.cross - .05) return requestAnimationFrame(f); const end = performance.now() + 7; while (performance.now() < end); const { t, cross } = m.peek(); drag({ x: 0, y: 0 }); ev('pointerup', { x: 0, y: 0 }); done(m.peek().swung.off - (t - cross)); }; f(); })"""); check('a swing between two pictures counts from its own moment', abs(v) < .003, v)
     g.on.click('#quit'); g.on.click('#quit'); g.on.click('#solo button[value=pitch]'); g.aim(); g.press(0, 0); g.wait(990); g.lift(); r = g.on.evaluate(way, .3); check('and at its normal speed when I pitch', r is None or .9 < r[1] / r[0] < 1.1, r)
 

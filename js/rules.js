@@ -54,7 +54,16 @@ export function field(ball, spots, glove = 1) {
   const [who, gap] = nearest(spots, [7, 8, 9], spot);
   if (ball.type !== 'ground' && gap < (ball.type === 'line' ? 24 : 58) * glove) return { who, spot, caught: true };
   const corner = Math.abs(ball.turn) > 38;
-  return { who, spot, caught: false, bases: ball.type === 'ground' ? (corner ? 2 : 1) : gap > 88 && ball.feet > 300 ? 3 : gap > 70 || corner ? 2 : 1 };
+  if (ball.type === 'ground') {
+    return { who, spot, caught: false, bases: corner && ball.hard ? 2 : 1 };
+  }
+  const feet = ball.feet ?? 240;
+  const bases = (feet >= 315 && gap >= 90) || (corner && feet >= 295 && gap >= 78)
+    ? 3
+    : (feet >= 275 && gap >= 76) || (corner && feet >= 250) || gap >= 92
+      ? 2
+      : 1;
+  return { who, spot, caught: false, bases };
 }
 
 /** The play in the scorer's own code, and the short way a fan writes it. bases: [first, second, third], true where a runner stands. */
