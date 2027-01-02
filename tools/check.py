@@ -69,12 +69,12 @@ def pitching(new):
     g = new(); box = g.on.locator('#go').bounding_box(); g.page.touchscreen.tap(box['x'] + 90, box['y'] + 25); g.wait(150)
     check('a tap on the button starts a game', g.peek('s.mode') == 'break')
     for name, cell, ms, kind in (('short: a fastball', (-1, 1), 330, 'fast'), ('longer: a curve to a low cell', (1, -1), 660, 'curve'), ('longer: a slider to a high cell', (1, 1), 660, 'slider'), ('longest: a curve to the very middle', (0, 0), 990, 'curve')):
-        g.aim(); g.press(*cell); g.wait(ms); g.lift(); v = g.peek('s.thrown'); check(name, (v['x'], v['y'], v['kind']) == (*cell, kind), v); g.until("s.mode !== 'pitch'")
+        g.aim(); g.press(*cell); g.wait(ms); g.lift(); v = g.peek('s.thrown'); check(name, abs(v['x'] - cell[0]) < .08 and abs(v['y'] - cell[1]) < .08 and v['kind'] == kind, v); g.until("s.mode !== 'pitch'")
     g.aim(); g.press(); g.wait(40); g.lift(); check('a quick tap throws nothing', g.peek('s.mode') == 'aim')
     g.wait(400); g.press(); g.wait(1350); v = g.peek('s.thrown'); g.lift(); check('held too long: it hangs in the middle', v.get('slip') and v['x'] == 0, v)
-    g.until("s.mode !== 'pitch' && s.mode !== 'hold'"); g.aim(); g.press(0, 0); g.wait(120); before = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: .3, y: -.3 })"); near = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: 1, y: -1 })"); g.wait(100); g.lift(); v = g.peek('[s.thrown.x, s.thrown.y]')
-    check('a thumb that slides while it holds changes the cell, one that trembles does not', (before, near, v) == ({'x': 0, 'y': 0}, {'x': 0, 'y': 0}, [1, -1]), (before, near, v))
-    g.until("s.mode === 'aim' && s.t < .2"); g.press(1, 1); g.wait(600); v = g.peek('[s.mode, s.cell]'); g.lift(); check('a press a little too early still counts', v == ['hold', {'x': 1, 'y': 1}], v)
+    g.until("s.mode !== 'pitch' && s.mode !== 'hold'"); g.aim(); g.press(0, 0); g.wait(120); before = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: .04, y: -.04 })"); near = g.peek('s.cell'); g.on.evaluate("ev('pointermove', { x: 1, y: -1 })"); g.wait(100); g.lift(); v = g.peek('[s.thrown.x, s.thrown.y]')
+    check('a thumb that slides while it holds changes the aim, one that trembles does not', abs(before['x']) < .08 and abs(before['y']) < .08 and near == before and abs(v[0] - 1) < .08 and abs(v[1] + 1) < .08, (before, near, v))
+    g.until("s.mode === 'aim' && s.t < .2"); g.press(1, 1); g.wait(600); v = g.peek('[s.mode, s.cell]'); g.lift(); check('a press a little too early still counts', v[0] == 'hold' and abs(v[1]['x'] - 1) < .08 and abs(v[1]['y'] - 1) < .08, v)
     g.until("!['hold', 'pitch'].includes(s.mode)"); g.aim(); g.press(); g.wait(200); g.tell('blur'); before = g.peek('s.t'); g.lift(); g.wait(300); g.tell('focus'); g.wait(20)
     check('looking away throws nothing, and the clock stands', g.peek('s.mode') == 'aim' and g.peek('s.t') - before < .15); g.wait(350)
     g.press(); g.wait(100); g.on.evaluate("dispatchEvent(new PointerEvent('pointercancel', { pointerId: 99 }))"); check('the cancel of another finger changes nothing', g.peek('s.mode') == 'hold'); g.lift()
@@ -140,7 +140,7 @@ def slow(new):
 def keyboard(new):
     g = new(viewport={'width': 1280, 'height': 800}, touch=False); keys = g.page.keyboard; g.on.focus('#go'); keys.press('Enter'); g.aim(); seen = []
     for k in ('ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Digit0'): keys.press(k); seen.append(g.peek('[s.cell.x, s.cell.y]'))
-    check('the arrows choose a cell', seen == [[0, -1], [0, 0], [1, 0], [1, -1], [0, 0]], seen); keys.down('Space'); g.wait(330); keys.up('Space'); check('space throws', g.peek('s.thrown.kind') == 'fast', g.peek('s.thrown'))
+    check('the arrows nudge the aim smoothly', seen == [[0.5, -1], [0.5, -0.5], [1, -0.5], [1, -1], [0, 0]], seen); keys.down('Space'); g.wait(330); keys.up('Space'); check('space throws', g.peek('s.thrown.kind') == 'fast', g.peek('s.thrown'))
     keys.press('Escape'); keys.press('Escape'); check('escape leaves', g.peek('s.mode') == 'menu'); g.on.click('#solo button[value=bat]'); g.until("s.mode === 'pitch' && s.t > .1"); (x, y), (a, b) = g.on.evaluate('[mid(), unit]'); seen = []
     for dx, dy in ((1, -1), (-1, -1), (-.5, .5), (0, 0), (3, 3)): g.page.mouse.move(x + dx * a, y - dy * b); seen.append(g.peek('[s.cell.x, s.cell.y].map((v) => Math.round(v * 5) / 5)'))
     check('the bat follows the mouse', seen[:2] + seen[3:] == [[1, -1], [-1, -1], [0, 0], [1.8, 2.2]] and seen[2] in ([-.4, .4], [-.6, .6], [-.4, .6], [-.6, .4]), seen); g.page.mouse.move(x, y); g.until('s.t >= s.cross - .02'); keys.press('Space'); check('space swings', g.peek('!!s.swung'))

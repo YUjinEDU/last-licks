@@ -32,8 +32,15 @@ export const ALL_KINDS = {
 export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
 export const CHOICE = { 1: ['fast', 'slider', 'change'], 0: ['fast', 'slider', 'curve'], [-1]: ['fast', 'curve', 'fork'] };
-/** Off the zone, as near to a cell as can be, but never on the side of the batter, who stands there. other: the second way out. */
-const beyond = (x, y, other) => ({ ball: true, at: x > 0 && (other || !y) ? { x: 2, y } : { x, y: 2 * (y || (other ? -1 : 1)) } });
+/** Off the zone, just past the nearest edge (outside the batter's body at x <= -1.5). other: pick the alternate axis. */
+const beyond = (x, y, other) => {
+  const pushX = x >= 0 && (other || Math.abs(y) < 0.45);
+  if (pushX) return { ball: true, at: { x: Math.max(2, x + 0.55), y: clamp(y, -2, 2) } };
+  const dirY = y === 0 ? (other ? -1 : 1) : Math.sign(y);
+  return { ball: true, at: { x: clamp(x, -1.45, 2), y: dirY > 0 ? Math.max(2, y + 0.55) : Math.min(-2, y - 0.55) } };
+};
+const rowOf = (y) => (y > 0.5 ? 1 : y < -0.5 ? -1 : 0);
+const isOut = (x, y) => Math.abs(x) > 1.5 || Math.abs(y) > 1.5;
 /** Where it seems to go until it breaks. It comes from the inside to the outer cells and from the outside to the others, so never through the batter. */
 export function seems(p) {
   const { x, y } = place(p), raw = (ALL_KINDS[p.kind] ?? KINDS.fast).bends;
@@ -56,26 +63,26 @@ export function slowed(s, from, to, slow) {
 export const FULL = 1.2, MARKS = [0.33, 0.66, 0.99], TAP = 0.15; // s until the gauge is full; s to hold for the three pitches; whoever holds shorter than a TAP throws nothing
 /** How far from a mark, s, the pitch still goes where it should. left: the strength of the pitcher, from 1 to 0. */
 export const green = (left) => 0.055 + 0.045 * left;
-/** The pitch that comes of holding for t s. Too short or between two marks it misses the zone, too long it hangs in the middle. */
+/** The pitch that comes of holding for t s. Accepts continuous (x, y) coordinates for free-aim borderline pitching. */
 export function thrownAt({ x, y }, t, left = 1) {
-  const i = MARKS.reduce((best, m, k) => Math.abs(t - m) < Math.abs(t - MARKS[best]) ? k : best, 0), kind = CHOICE[y][i], { travel, kmh } = KINDS[kind];
+  const r = rowOf(y);
+  const i = MARKS.reduce((best, m, k) => Math.abs(t - m) < Math.abs(t - MARKS[best]) ? k : best, 0), kind = CHOICE[r][i], { travel, kmh } = KINDS[kind];
   const speed = kmh ? Math.round(kmh[0] + (kmh[1] - kmh[0]) * (0.45 + 0.45 * left)) : 145;
   if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.96, kmh: 133 };
   if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, kmh: speed - 4, missed: true, ...beyond(x, y, t > MARKS[0]) };
   if (kind === 'fork') {
-    if (y === -1) return { x, y, kind, travel, kmh: speed, ball: true, at: { x, y: -2 } };
+    if (y <= -0.5) return { x, y, kind, travel, kmh: speed, ball: true, at: { x, y: Math.min(-2, y - 1) } };
     return { x, y: y - 1, kind, travel, kmh: speed };
   }
-  return { x, y, kind, travel, kmh: speed };
+  return isOut(x, y) ? { x, y, kind, travel, kmh: speed, ball: true, at: { x, y } } : { x, y, kind, travel, kmh: speed };
 }
 /**
- * Power-pitch mode: player selects the pitch `kind` first, then holds to charge velocity.
- * Longer hold -> faster km/h & shorter travel, higher stamina cost; low stamina (`left`) degrades control.
+ * Power-pitch mode (shared by humans & bot AI): continuous (x, y) free-aim + pitch `kind` + hold time `t` for velocity.
+ * Longer hold -> faster km/h & shorter travel, higher stamina cost; low stamina (`left`) degrades control & velocity.
  */
 export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, controlBonus = 0) {
   const spec = ALL_KINDS[kind] ?? KINDS.fast;
   const power = clamp((t - TAP) / (FULL - TAP), 0, 1);
-  // Over-holding past 95% hangs in the middle (slip)
   const slipLine = 0.93 + 0.05 * left + controlBonus * 0.06;
   if (power > slipLine) {
     return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.92, kmh: 131, power, costScale: 1.3 };
@@ -84,20 +91,22 @@ export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, con
   const fatiguePenalty = (1 - left) * 8;
   const kmh = Math.max(90, Math.round(minK + power * (maxK - minK) - fatiguePenalty));
   const travel = spec.travel * (1.12 - 0.22 * power) * (1 + (1 - left) * 0.08);
-  // Stamina cost scales with velocity effort
   const costScale = 0.65 + 0.95 * power;
-  // Low stamina + high effort increases wildness (control miss chance)
   const wildChance = Math.max(0, (1 - left) * (0.18 + 0.38 * power) - controlBonus);
   const missed = rand() < wildChance;
   if (missed) {
     return { x, y, kind, travel, kmh, power, costScale, missed: true, ...beyond(x, y, rand() < 0.5) };
   }
   if (kind === 'fork') {
-    // Forkball ALWAYS plunges downward: low zone (-1) drops below zone as a chase ball; high/mid drops 1 cell lower as a sharp strike!
-    if (y === -1) return { x, y, kind, travel, kmh, power, costScale, ball: true, at: { x, y: -2 } };
-    return { x, y: y - 1, kind, travel, kmh, power, costScale };
+    if (y <= -0.5) return { x, y, kind, travel, kmh, power, costScale, ball: true, at: { x, y: Math.min(-2, y - 1) } };
+    const dy = y - 1;
+    return isOut(x, dy)
+      ? { x, y, kind, travel, kmh, power, costScale, ball: true, at: { x, y: dy } }
+      : { x, y: dy, kind, travel, kmh, power, costScale };
   }
-  return { x, y, kind, travel, kmh, power, costScale };
+  return isOut(x, y)
+    ? { x, y, kind, travel, kmh, power, costScale, ball: true, at: { x, y } }
+    : { x, y, kind, travel, kmh, power, costScale };
 }
 const steps = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 /** The pitch as his team remembers it. two: it came with two strikes. far: it went as far as it could from the cell he let you see. */
@@ -129,41 +138,95 @@ export function swing(b, thrown, want, strikes, past, rand) {
   return { off: rushed(thrown, want) * (1 - 0.06 * b.contact) + noise, x: x + hand(), y: y + hand() };
 }
 
-// ------------------------------------------------------------------ the player bats
-const CORNERS = [[-1, 1], [1, 1], [-1, -1], [1, -1]];
-const EDGES = [[0, 1], [0, -1], [-1, 0], [1, 0]];
-const BREAK_BY_ROW = {
-  1: ['slider', 'cutter', 'change', 'slider'],
-  0: ['slider', 'curve', 'cutter', 'change', 'knuckle'],
-  [-1]: ['curve', 'fork', 'change', 'slider'],
-};
-const FAST_POOL = ['fast', 'fast', 'fast', 'twoSeam', 'cutter'];
+// ------------------------------------------------------------------ the player bats (unified pitcher AI using thrownPower)
+const FAST_KINDS = ['fast', 'twoSeam', 'cutter'];
+const OFFSPEED_KINDS = ['slider', 'curve', 'change', 'fork', 'knuckle'];
+const EDGE_ANCHORS = [[-1.18, 1.15], [1.18, 1.15], [-1.18, -1.15], [1.18, -1.15], [0, 1.2], [0, -1.2], [-1.2, 0], [1.2, 0]];
+const isFast = (k) => FAST_KINDS.includes(k);
 
-/** A pitch of theirs. fast: s of a straight one. missed, bends: how often it misses the zone, and how often it is a breaking ball. shows: how much of the way the ball has come when the page tells the cell. middle: chance of throwing straight down the heart (0,0). slow: legacy speed multiplier. */
-function theirs(fast, missed, bends, shows, middle, slow, rand) {
-  let x, y;
-  if (rand() < middle) {
-    x = 0; y = 0;
+/** Smart continuous pitcher AI sharing `thrownPower()` with human players: all 8 pitches, borderline corners, count strategy, tunneling & intentional chase balls. */
+function aiPitch({ skill, left, count, fastBase, shows, slow, rand, lastPitch }) {
+  const { balls = 0, strikes = 0 } = count ?? {};
+  const ahead = strikes >= 2 || (strikes === 1 && balls === 0);
+  const behind = balls >= 3 || (balls === 2 && strikes === 0);
+  const jitter = () => (rand() - 0.5) * 0.42;
+
+  // 1) Pitch selection: count-aware + tunneling sequence based on lastPitch
+  let breakChance = clamp(0.32 + 0.085 * skill + (ahead ? 0.16 : behind ? -0.26 : 0), 0.14, 0.82);
+  let kind;
+  if (lastPitch && rand() < 0.35 + 0.06 * skill) {
+    // Tunneling combos: high heater -> low breaker/change, inside two-seam -> outside slider/cutter, etc.
+    if (isFast(lastPitch.kind) && lastPitch.y >= 0.4) kind = one(['fork', 'curve', 'change', 'slider'], rand);
+    else if (lastPitch.x <= -0.35) kind = one(['slider', 'cutter', 'fast'], rand);
+    else if (lastPitch.x >= 0.55) kind = one(['twoSeam', 'change', 'fast'], rand);
+    else kind = one(isFast(lastPitch.kind) ? OFFSPEED_KINDS : FAST_KINDS, rand);
   } else {
-    [x, y] = one(rand() < 0.62 ? CORNERS : EDGES, rand);
+    kind = rand() < breakChance ? one(OFFSPEED_KINDS, rand) : one(FAST_KINDS, rand);
   }
-  const kind = rand() < bends ? one(BREAK_BY_ROW[y], rand) : one(FAST_POOL, rand);
-  const spec = ALL_KINDS[kind] ?? KINDS.fast;
-  const out = rand() < missed;
-  const travel = fast * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1));
-  const [minK, maxK] = spec.kmh ?? [140, 158];
-  const speedRatio = clamp((1.30 - fast) / 0.45, 0, 1);
-  const kmh = Math.round(minK + (maxK - minK) * (0.25 + 0.65 * speedRatio));
-  if (out) return { x, y, kind, travel, kmh, shows, slow, missed: true, ...beyond(x, y, rand() < 0.5) };
-  if (kind === 'fork') {
-    return y === -1
-      ? { x, y, kind, travel, kmh, shows, slow, ball: true, at: { x, y: -2 } }
-      : { x, y: y - 1, kind, travel, kmh, shows, slow };
+  if (lastPitch && kind === lastPitch.kind && rand() < 0.55) {
+    kind = one(isFast(kind) ? OFFSPEED_KINDS : FAST_KINDS, rand);
   }
-  return { x, y, kind, travel, kmh, shows, slow };
+
+  // 2) Continuous location: center vs borderline corners vs intentional chase ball (especially on 0-2 / 1-2 / 2-2)
+  const centerProb = clamp((behind ? 0.34 : 0.24) - 0.032 * skill, 0.05, 0.38);
+  const chaseProb = behind ? 0 : ahead ? clamp(0.14 + 0.06 * skill, 0.12, 0.44) : clamp(0.05 + 0.025 * skill, 0.04, 0.18);
+  let x, y;
+  const roll = rand();
+  if (roll < chaseProb) {
+    // Deliberate chase pitch just off the borderline (never hits batter on inside!)
+    const mode = rand();
+    if (kind === 'fork' || mode < 0.45) {
+      x = clamp((rand() - 0.4) * 2.2, -1.25, 1.35);
+      y = kind === 'fork' ? clamp(-0.9 - rand() * 0.45, -1.35, -0.8) : clamp(-1.62 - rand() * 0.28, -1.9, -1.6);
+    } else {
+      x = clamp(1.58 + rand() * 0.26, 1.56, 1.85);
+      y = clamp(-1.1 + rand() * 2.2, -1.35, 1.35);
+    }
+  } else if (roll < chaseProb + centerProb) {
+    x = clamp((rand() - 0.5) * 0.8, -0.45, 0.45);
+    y = clamp((rand() - 0.5) * 0.8, -0.45, 0.45);
+  } else if (lastPitch && isFast(lastPitch.kind) && lastPitch.y >= 0.4 && !isFast(kind)) {
+    // Tunnel low off a high fastball!
+    x = clamp((rand() - 0.5) * 2.4, -1.25, 1.38);
+    y = kind === 'fork' ? clamp(-0.2 + rand() * 0.7, -0.25, 0.55) : clamp(-1.25 + rand() * 0.45, -1.38, -0.75);
+  } else {
+    // Paint any of the 8 borderline corner/edge anchors with continuous jitter
+    const [ax, ay] = one(EDGE_ANCHORS, rand);
+    x = clamp(ax + jitter(), -1.38, 1.44);
+    y = clamp(ay + jitter(), -1.38, 1.44);
+    if (kind === 'fork' && y < -0.35 && rand() < 0.65) y += 0.9; // keep most non-chase forks dropping into bottom edge
+  }
+
+  // 3) Velocity effort (hold time): smarter & harder with skill, eased behind in count for control
+  const powerEffort = clamp(0.45 + 0.08 * skill + (rand() - 0.5) * 0.28 - (behind ? 0.14 : 0), 0.22, 0.9);
+  const hold = TAP + (FULL - TAP) * powerEffort;
+  const controlBonus = 0.06 * skill + (ahead ? 0.04 : 0);
+  const thrown = thrownPower({ x, y }, kind, hold, left, rand, controlBonus);
+  // Keep travel paced comfortably to the matchup's `fastBase` curve so balance scales smoothly with team strength / batter #
+  const spec = ALL_KINDS[thrown.kind] ?? KINDS.fast;
+  const travel = fastBase * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1));
+  return { ...thrown, travel, shows, slow };
 }
+
 const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
-/** A better arm is quicker, bends more pitches, paints corners more often, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
-export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.055 * arm) * (1.32 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.38 + 0.08 * arm, 0.2 + 0.07 * arm, Math.max(0.06, 0.22 - 0.03 * arm), 0.3 + 0.05 * arm, rand); }
-/** The batting challenge: mixes breaking balls and corner locations early, ramping up quickly with each batter. n: which one, from 1. */
-export const quicker = (n, count, rand) => theirs(Math.max(0.86, 1.34 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n === 1 ? 0.25 : Math.min(0.72, 0.32 + 0.045 * n), Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.06, 0.26 - 0.025 * n), Math.min(1, 0.31 + 0.05 * n), rand);
+/** A better arm throws harder, uses all 8 pitches with sequencing & borderline control, throws smart chase balls ahead in the count, and hides pitches longer. */
+export function throws(team, left, count, rand, lastPitch = null) {
+  const arm = mark(team, 'arm');
+  const fastBase = (1 - 0.055 * arm) * (1.30 - 0.12 * left);
+  const p = aiPitch({ skill: arm, left, count, fastBase, shows: 0.2 + 0.07 * arm, slow: 0.3 + 0.05 * arm, rand, lastPitch });
+  // Match existing pitcher-fatigue contract: tired pitchers miss the zone more often.
+  if (!p.ball && rand() < wild(count, 0.10 + 0.26 * (1 - left))) {
+    return { ...p, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
+  }
+  return p;
+}
+/** The batting challenge: unified free-aim AI ramping up speed, tunneling, and borderline painting with each batter. n: which one, from 1. */
+export function quicker(n, count, rand, lastPitch = null) {
+  const skill = Math.min(5, 0.6 + 0.45 * (n - 1));
+  const fastBase = Math.max(0.84, 1.32 * 0.96 ** (n - 1));
+  const p = aiPitch({ skill, left: 1, count, fastBase, shows: Math.min(0.55, 0.2 + 0.03 * n), slow: Math.min(1, 0.31 + 0.05 * n), rand, lastPitch });
+  if (n > 1 && !p.ball && rand() < wild(count, 0.1)) {
+    return { ...p, missed: true, ...beyond(p.x, p.y, rand() < 0.5) };
+  }
+  return p;
+}

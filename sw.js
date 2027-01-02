@@ -1,5 +1,5 @@
 // Lightweight offline-first shell cache for Last Licks (solo play stays playable offline).
-const CACHE = 'last-licks-v2.9';
+const CACHE = 'last-licks-v3.0';
 const SHELL = [
   './',
   './index.html',

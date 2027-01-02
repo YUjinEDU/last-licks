@@ -73,11 +73,23 @@ export function retire(s, r, t) {
 export function safe(s, r, t) { s.players[r].jump(t + 0.1, 0.24, 0.3); s.until(t + 0.6); }
 
 export const throwTime = (a, b) => 0.24 + far(a, b) / 250;
-export function hitTime(type, spot) {
+export function hitTime(type, spot, meta = null) {
   const d = far([0, 0], spot);
-  return type === 'line' ? 0.2 + d / 330 : type === 'fly' ? 1.0 + d / 480 : type === 'pop' ? 1.35 + d / 700 : 0.28 + d / 215;
+  const evMul = meta?.ev ? Math.max(0.76, Math.min(1.22, 145 / meta.ev)) : 1;
+  const laBonus = meta?.la ? Math.max(0, (meta.la - 22) * 0.012) : 0;
+  const base = type === 'line' ? 0.18 + d / 345 : type === 'fly' ? 0.92 + d / 480 + laBonus : type === 'pop' ? 1.3 + d / 680 : 0.25 + d / 225;
+  return Math.max(0.28, base * evMul);
 }
-export const hitArc = (type, spot) => type === 'line' ? 9 : type === 'fly' ? 70 + far([0, 0], spot) / 7 : type === 'pop' ? 95 : 0;
+export function hitArc(type, spot, meta = null) {
+  const d = far([0, 0], spot);
+  if (type === 'line') return meta?.style === 'rocket' ? 6 : 14;
+  if (type === 'fly') {
+    const la = meta?.la ?? 32;
+    return Math.max(42, Math.min(125, 45 + (la - 20) * 2.1 + d / 12));
+  }
+  if (type === 'pop') return meta?.style === 'bloop' ? 76 : 102;
+  return meta?.style === 'chopper' ? 18 : 0;
+}
 
 /** Run through bases in turn. arrive: when to reach the last one. */
 export function run(s, r, start, arrive, from, to) {
@@ -113,7 +125,8 @@ export function direct(play, camera = 'wide', meets) {
   setUp(s, play.needs);
   const batted = IN_PLAY.has(play.kind), first = play.fielders[0], picked = play.kind === 'pickoff' || play.kind === 'picked off stealing';
   const pickoff = picked ? first !== 2 : play.kind === 'caught stealing' && first === 1;     // the pitcher throws to a base and not to the plate; the catcher's pickoff comes after a pitch
-  const type = play.hit ?? (batted && first >= 7 && play.kind === 'out' ? 'fly' : batted && first >= 7 || play.kind === 'homer' ? 'line' : 'ground');
+  const meta = play.meta ?? null;
+  const type = meta?.type ?? play.hit ?? (batted && first >= 7 && play.kind === 'out' ? 'fly' : batted && first >= 7 || play.kind === 'homer' ? 'line' : 'ground');
   const T = pickoff ? 0.7 : CONTACT;
   s.until(T + 0.8);
 
@@ -163,12 +176,15 @@ export function direct(play, camera = 'wide', meets) {
       if (!spot || through) spot = through ? [spot[0] * 1.55, spot[1] * 1.55] : landing(play, f);
       const landed = !caught && how === 'fly' && f >= 7 || through;
       if (caught || !landed) {
-        t += hitTime(type, spot);
-        s.fly(T, t, p, { arc: hitArc(type, spot), bounces: type === 'ground' ? 5 : 0 });
+        t += hitTime(type, spot, meta);
+        const gbBounces = type === 'ground' ? (meta?.style === 'chopper' ? 3 : meta?.style === 'worm' ? 3 : 6) : 0;
+        s.fly(T, t, p, { arc: hitArc(type, spot, meta), bounces: gbBounces });
       } else {
-        const near = play.kind === 'homer' ? 0.7 : 0.86, drop = [spot[0] * near, spot[1] * near], t1 = T + hitTime(type, drop) * 0.92;
-        s.fly(T, t1, drop, { arc: hitArc(type, drop) * 0.7, bounces: type === 'ground' ? 6 : 0 });
-        const roll = { triple: 1.1, homer: 2.6 }[play.kind] ?? 0.55;    // a long way for the runners: the ball rolls on and on
+        const near = play.kind === 'homer' ? 0.7 : meta?.style === 'wall' ? 0.94 : meta?.style === 'flare' ? 0.78 : 0.86;
+        const drop = [spot[0] * near, spot[1] * near], t1 = T + hitTime(type, drop, meta) * 0.92;
+        const gbBounces = type === 'ground' ? (meta?.style === 'chopper' ? 3 : meta?.style === 'worm' ? 3 : 6) : 0;
+        s.fly(T, t1, drop, { arc: hitArc(type, drop, meta) * (type === 'line' ? 0.85 : 0.75), bounces: gbBounces });
+        const roll = { triple: 1.1, homer: 2.6 }[play.kind] ?? (meta?.style === 'wall' ? 0.75 : 0.52);
         t = t1 + roll;
         s.fly(t1, t, p, { bounces: Math.round(roll * 3) });
         how = 'ground';
@@ -253,9 +269,9 @@ export function direct(play, camera = 'wide', meets) {
   // No fielder named: a home run, a ground-rule double, a hit with nobody credited.
   if (batted && !play.fielders.length) {
     const spot = play.spot ?? zoneSpot(play.zone) ?? (play.kind === 'homer' ? [-105, 300] : play.kind === 'double' ? [118, 285] : [-70, 225]);
-    const out = play.kind === 'homer' ? [spot[0] * 440 / far([0, 0], spot), spot[1] * 440 / far([0, 0], spot)] : spot;
-    const chaser = [7, 8, 9].sort((a, b) => far(SPOTS[a], spot) - far(SPOTS[b], spot))[0], p = s.players[chaser], land = T + (play.kind === 'homer' ? 1.75 : hitTime('fly', out) * 0.9);
-    s.fly(T, land, out, { arc: play.kind === 'homer' ? 135 : 60, leaves: play.kind === 'homer' });
+    const out = play.kind === 'homer' ? [spot[0] * (meta?.feet ?? 420) / far([0, 0], spot), spot[1] * (meta?.feet ?? 420) / far([0, 0], spot)] : spot;
+    const chaser = [7, 8, 9].sort((a, b) => far(SPOTS[a], spot) - far(SPOTS[b], spot))[0], p = s.players[chaser], land = T + (play.kind === 'homer' ? Math.max(1.35, Math.min(2.15, (meta?.feet ?? 420) / 235)) : hitTime('fly', out, meta) * 0.9);
+    s.fly(T, land, out, { arc: play.kind === 'homer' ? Math.max(85, Math.min(155, 70 + ((meta?.la ?? 28) - 18) * 4.5)) : hitArc(type, out, meta), leaves: play.kind === 'homer' });
     if (play.kind === 'homer') s.gone = land;
     const wall = 0.9 * 360 / far([0, 0], out);
     p.go(T + 0.15, land - 0.2, play.kind === 'homer' ? [out[0] * wall, out[1] * wall] : [out[0] * 0.95, out[1] * 0.95]).pose(land - 0.3, land - 0.05, { tall: 1.2, ry: 0.2 });
