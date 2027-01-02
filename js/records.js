@@ -50,6 +50,8 @@ export const emptyRecords = () => ({
   batTheme: 'default',
   unlockedStadiums: ['day'],
   stadiumTheme: 'day',
+  pitcherHand: 'R',
+  pitcherSlot: 'three',
   title: 'rookie',
   daily: emptyDaily(),
   ranked: { mmr: START_MMR, wins: 0, losses: 0, season: seasonKey() },
@@ -225,6 +227,8 @@ export function sanitizeRecords(raw, legacy = {}) {
   const batTheme = typeof src.batTheme === 'string' && Object.hasOwn(COSMETICS, src.batTheme) && unlockedCosmetics.includes(src.batTheme) ? src.batTheme : 'default';
   const unlockedStadiums = [...new Set(['day', ...(Array.isArray(src.unlockedStadiums) ? src.unlockedStadiums : [])].filter((id) => typeof id === 'string' && Object.hasOwn(STADIUM_THEMES, id)))];
   const stadiumTheme = typeof src.stadiumTheme === 'string' && Object.hasOwn(STADIUM_THEMES, src.stadiumTheme) && unlockedStadiums.includes(src.stadiumTheme) ? src.stadiumTheme : 'day';
+  const pitcherHand = src.pitcherHand === 'L' ? 'L' : 'R';
+  const pitcherSlot = ['over', 'three', 'side'].includes(src.pitcherSlot) ? src.pitcherSlot : 'three';
 
   const rk = src.ranked && typeof src.ranked === 'object' ? src.ranked : {};
   const ranked = {
@@ -267,6 +271,8 @@ export function sanitizeRecords(raw, legacy = {}) {
     batTheme,
     unlockedStadiums,
     stadiumTheme,
+    pitcherHand,
+    pitcherSlot,
     title: 'rookie',
     daily,
     ranked,
@@ -374,6 +380,8 @@ export function mergeRecords(localRaw, remoteRaw, { serverAuthoritative = false 
     batTheme: pref.batTheme,
     unlockedStadiums,
     stadiumTheme: pref.stadiumTheme,
+    pitcherHand: pref.pitcherHand,
+    pitcherSlot: pref.pitcherSlot,
     title: pref.title,
     daily: a.daily.date === b.daily.date ? {
       date: a.daily.date,

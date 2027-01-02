@@ -1078,6 +1078,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinal
               hold: msg.hold,
               useSkill: !!msg.useSkill,
               kind: msg.kind ?? null,
+              hand: msg.hand === 'L' ? 'L' : 'R',
+              slot: ['over', 'three', 'side'].includes(msg.slot) ? msg.slot : 'three',
             });
           }
           return;

@@ -90,7 +90,7 @@ export function liveScores(m) {
 }
 
 /** Pitcher submits { x, y, hold, useSkill } during phase === 'pitch_select'. */
-export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useSkill = false, kind = null } = {}) {
+export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useSkill = false, kind = null, hand = 'R', slot = 'three' } = {}) {
   if (m.phase !== 'pitch_select') return { ok: false, reason: 'wrong_phase' };
   const pIdx = pitcherIndex(m);
   if (m.players[pIdx].uid !== uid) return { ok: false, reason: 'not_pitcher' };
@@ -99,6 +99,8 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   const holdNum = Number(hold);
   const clampedHold = Math.min(bot.FULL, Math.max(bot.TAP, Number.isFinite(holdNum) ? holdNum : bot.MARKS[0]));
   const selectedKind = typeof kind === 'string' && Object.hasOwn(bot.ALL_KINDS, kind) ? kind : null;
+  const cleanHand = hand === 'L' ? 'L' : 'R';
+  const cleanSlot = ['over', 'three', 'side'].includes(slot) ? slot : 'three';
 
   let activeSkill = null;
   if (useSkill && m.skillsLeft[pIdx].pitch > 0) {
@@ -110,6 +112,8 @@ export function submitPvpPitch(m, uid, { x = 0, y = 0, hold = bot.MARKS[0], useS
   // Pure real-time PvP: no slow-motion, no pitch-location preview (unless Hawk Eye skill is activated)
   const pvpThrown = {
     ...thrown,
+    hand: cleanHand,
+    slot: cleanSlot,
     shows: 1,
     slow: 1,
   };

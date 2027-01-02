@@ -477,10 +477,36 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         srow.append(btn);
       }
 
+      const fh = document.createElement('p');
+      fh.className = 'section-h';
+      fh.textContent = W.pitchFormTitle;
+      const hrow = document.createElement('div');
+      hrow.className = 'swatch-row';
+      for (const [id, lbl] of [['R', W.handR], ['L', W.handL]]) {
+        const active = (rec.pitcherHand ?? 'R') === id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch' + (active ? ' active' : '');
+        btn.textContent = lbl;
+        btn.onclick = () => persist({ ...rec, pitcherHand: id, updatedAt: Date.now() });
+        hrow.append(btn);
+      }
+      const arow = document.createElement('div');
+      arow.className = 'swatch-row';
+      for (const [id, lbl] of [['over', W.slotOver], ['three', W.slotThree], ['side', W.slotSide]]) {
+        const active = (rec.pitcherSlot ?? 'three') === id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch' + (active ? ' active' : '');
+        btn.textContent = lbl;
+        btn.onclick = () => persist({ ...rec, pitcherSlot: id, updatedAt: Date.now() });
+        arow.append(btn);
+      }
+
       const note = document.createElement('p');
       note.className = 'fair-note';
       note.textContent = W.fairNote;
-      root.append(ch, row, sh, srow, note);
+      root.append(fh, hrow, arow, ch, row, sh, srow, note);
     });
   }
 
