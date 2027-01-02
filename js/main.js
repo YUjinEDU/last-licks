@@ -109,6 +109,13 @@ function showSpeed(thrown) {
   el.hidden = false;
   speedUntil = now() + 2.2;
 }
+function showHitStat(ball) {
+  if (!ball || typeof ball.ev !== 'number' || typeof ball.la !== 'number') return;
+  const el = $('speed-badge');
+  el.textContent = `${ball.ev} km/h · ${ball.la}°`;
+  el.hidden = false;
+  speedUntil = now() + 2.6;
+}
 function renderPitchBar() {
   const bar = $('pitch-bar'), camBtn = $('cam-btn');
   const show = g && mode !== 'menu' && g.top;
@@ -427,11 +434,12 @@ function settle(s, t) {
   mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
   if (big) {
     shake = t0;
-    const meters = Math.round(124 + Math.random() * 24);
+    const meters = Math.round((r.ball.feet ?? 420) * 0.3048);
     setBanner(W.hrDist(meters), 3.4, 1.0);
     sound.play.organ();
     if (!calm) spawnCelebration('homer');
   }
+  if (!r.walk) showHitStat(r.ball);
   ends = Math.min(r.walk ? 2 : big ? 2.5 : 2.6, (scene.end - CONTACT) / HASTE - .1);
   if (r.walk) sound.play.glove(); else { sound.play.crack(big ? 1 : kind === 'line' || r.ball.hard ? .7 : .2, field ? 0 : Math.max(0, held - .02)); buzz(big ? 35 : 16); }
   const hit = r.walk ? W.walk : W.hits[r.short], made = g.half.runs - before, outs = r.play.outs.length, good = field ? !hit && !made : !!hit || made > 0;
@@ -840,7 +848,8 @@ pvpClient.onPvpMessage((msg) => {
       setPitcherCam(false);
       look(1); scene = direct(ev.play, 'live', over(ev.thrown)); look(eased());
       mode = 'play'; live = true; t0 = now(); held = 0;
-      if (big) { shake = t0; setBanner(W.hrDist(Math.round(124 + Math.random() * 24)), 3.2, 1.0); sound.play.organ(); if (!calm) spawnCelebration('homer'); }
+      if (big) { shake = t0; setBanner(W.hrDist(Math.round((ev.ball?.feet ?? 420) * 0.3048)), 3.2, 1.0); sound.play.organ(); if (!calm) spawnCelebration('homer'); }
+      if (!ev.walk) showHitStat(ev.ball);
       ends = Math.min(ev.walk ? 1.8 : 2.3, (scene.end - CONTACT) / HASTE);
       const hit = ev.walk ? W.walk : W.hits[ev.short];
       const runsDelta = ev.runsDelta ?? 0;

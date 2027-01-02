@@ -8,7 +8,7 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
 
 const MISS = 0.118, TURN = 420, PULL = 20;        // balanced 1x real-time swing window (no slow-motion)
-const SOLID = 0.046, FAIR = 0.076;                // how far from the best moment
+const FAIR = 0.076;                               // how far from the best moment for off-center vertical contact
 export const HOMER = 0.020;                       // ~±20ms (> 1 frame at 60Hz) for crisp 1x real-time batting
 /** The way of the bat in cells: half its height, how far it goes beyond its best spot, and how large the ball is. They touch in the picture whenever they touch here. */
 export const PATH = { half: 0.5, end: 0.5, ball: 0.4 };
@@ -27,15 +27,33 @@ export function meet(off, bat, thrown, homer = HOMER, batScale = 1) {
   const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + p.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
   if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (thrown.ball ? MISS / 2 : w.y ? FAIR : MISS)) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
-  if (w.y < 0) return { type: 'ground', turn, hard: by <= homer };                                      // over the ball
-  if (w.y > 0) return by <= homer ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
-  if (w.x) return by <= homer ? { type: 'line', turn, feet: 215 } : off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };         // off the end or the handle
-  if (by <= homer) return { type: 'homer', turn, feet: 440 };
-  const h = Math.max(0, homer), solidSpan = Math.max(1e-4, SOLID - h);
-  // Too early: on top of the ball, it stays low. Too late: under it, it goes up.
-  if (by <= SOLID) return off < 0 ? { type: 'line', turn, feet: mix(290, 215, (by - h) / solidSpan) } : { type: 'fly', turn, feet: mix(345, 285, (by - h) / solidSpan) };
-  if (by <= FAIR) return off < 0 ? { type: 'ground', turn, hard: true } : { type: 'fly', turn, feet: mix(270, 185, (by - SOLID) / (FAIR - SOLID)) };
-  return off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };
+  // Physics-based contact model: timing `off` controls spray angle & quality symmetrically; vertical offset `y` drives launch angle; horizontal offset `x` scales exit velocity.
+  const q = Math.max(0, Math.min(1, 1 - by / (MISS * 1.15)));
+  const effQ = q * (w.x ? 0.65 : 1) * (thrown.ball ? 0.8 : 1);
+  const hard = q >= 0.48 && !w.x && !thrown.ball;
+  const rawLa = 15 + y * 44 + off * 35;
+  const la = Math.round(rawLa);
+  const ev = Math.round(108 + effQ * 68);
+  // Barrel reward: dead-center contact on time guarantees a home run.
+  if (!w.x && !w.y && by <= homer) {
+    return { type: 'homer', turn, feet: 440, la: Math.max(22, Math.min(34, la + 12)), ev: Math.round(168 + q * 18) };
+  }
+  // Jammed contact (near the handle, w.x < 0 or x <= -0.85) cannot produce clean line drives.
+  if ((w.x < 0 || x <= -0.85) && rawLa < 24) return { type: 'ground', turn, hard: false, la: Math.min(8, la), ev };
+  // Chasing balls outside the zone tends to produce weak grounders/pops on late/early swings.
+  if (thrown.ball && Math.abs(off) > 0.032) {
+    return off < 0 ? { type: 'ground', turn, hard: false, la: Math.min(8, la), ev } : { type: 'pop', turn, feet: mix(105, 145, effQ), la: Math.max(50, la), ev };
+  }
+  if (rawLa < 9) return { type: 'ground', turn, hard, la, ev };
+  if (rawLa < 24) return { type: 'line', turn, feet: mix(175, 315, effQ), hard, la, ev };
+  if (rawLa < 48) {
+    const feet = mix(200, 355, effQ);
+    if (!thrown.ball && !w.x && feet >= 348 && rawLa <= 36) {
+      return { type: 'homer', turn, feet: Math.round(mix(385, 430, (feet - 348) / 12)), la, ev: Math.max(162, ev) };
+    }
+    return { type: 'fly', turn, feet, hard, la, ev };
+  }
+  return { type: 'pop', turn, feet: mix(105, 165, effQ), la, ev };
 }
 
 const at = (turn, feet) => [Math.sin(turn * Math.PI / 180) * feet, Math.cos(turn * Math.PI / 180) * feet];
@@ -44,23 +62,44 @@ const nearest = (spots, names, p) => names.map((n) => [n, far(spots[n], p)]).sor
 /** Who gets the ball: { who, spot, caught } and, for a hit, how many bases. glove: how far these fielders reach, 1 is ordinary. */
 export function field(ball, spots, glove = 1) {
   const way = at(ball.turn, 1), along = (n) => spots[n][0] * way[0] + spots[n][1] * way[1], aside = (n) => Math.abs(spots[n][0] * way[1] - spots[n][1] * way[0]);
-  if (ball.type === 'ground' || ball.type === 'line') {
-    const reach = (ball.type === 'line' ? 9 : ball.hard ? 15 : 27) * glove;
+  if (ball.type === 'ground') {
+    const reach = (ball.hard ? 19 : 30) * glove;
     const who = [1, 3, 4, 5, 6].filter((n) => aside(n) < (n === 1 ? 6 : reach)).sort((a, b) => along(a) - along(b))[0];
-    if (who) return { who, spot: at(ball.turn, along(who)), caught: ball.type === 'line' };
+    if (who) return { who, spot: at(ball.turn, along(who)), caught: false };
   }
-  const spot = at(ball.turn, ball.feet ?? 240);
-  if (ball.type === 'pop') { const [who] = nearest(spots, [1, 3, 4, 5, 6], spot); return { who, spot, caught: true }; }
-  const [who, gap] = nearest(spots, [7, 8, 9], spot);
-  if (ball.type !== 'ground' && gap < (ball.type === 'line' ? 24 : 58) * glove) return { who, spot, caught: true };
+  if (ball.type === 'line') {
+    const reach = (ball.hard ? 5 : 8) * glove;
+    const who = [1, 3, 4, 5, 6].filter((n) => aside(n) < (n === 1 ? 4 : reach)).sort((a, b) => along(a) - along(b))[0];
+    if (who) return { who, spot: at(ball.turn, along(who)), caught: true };
+  }
+  const feet = ball.feet ?? 240, spot = at(ball.turn, feet);
+  if (ball.type === 'pop') {
+    const [who, gap] = nearest(spots, [1, 3, 4, 5, 6, 7, 8, 9], spot);
+    if (gap < 60 * glove || feet < 150) return { who, spot, caught: true };
+    return { who, spot, caught: false, bases: 1 };
+  }
   const corner = Math.abs(ball.turn) > 38;
+  if (ball.type === 'fly') {
+    // Shallow flies draw both middle infielders & outfielders; deeper drives shrink reach so well-struck shots are rewarded.
+    const pool = feet < 235 ? [4, 6, 7, 8, 9] : [7, 8, 9];
+    const [who, gap] = nearest(spots, pool, spot);
+    const reach = (feet < 235 ? 82 : feet < 318 ? 74 : 50) * glove;
+    if (gap < reach) return { who, spot, caught: true };
+    const bases = (feet >= 295 && gap >= 72) || (corner && feet >= 275 && gap >= 65)
+      ? 3
+      : (feet >= 265 && gap >= 70) || (corner && feet >= 245) || gap >= 86
+        ? 2
+        : 1;
+    return { who, spot, caught: false, bases };
+  }
+  const [who, gap] = nearest(spots, [7, 8, 9], spot);
+  if (ball.type === 'line' && gap < 18 * glove) return { who, spot, caught: true };
   if (ball.type === 'ground') {
     return { who, spot, caught: false, bases: corner && ball.hard ? 2 : 1 };
   }
-  const feet = ball.feet ?? 240;
-  const bases = (feet >= 305 && gap >= 82) || (corner && feet >= 285 && gap >= 72)
+  const bases = (feet >= 290 && gap >= 70) || (corner && feet >= 270 && gap >= 62)
     ? 3
-    : (feet >= 270 && gap >= 74) || (corner && feet >= 248) || gap >= 90
+    : (feet >= 262 && gap >= 65) || (corner && feet >= 240) || gap >= 82
       ? 2
       : 1;
   return { who, spot, caught: false, bases };

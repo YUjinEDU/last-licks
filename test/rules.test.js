@@ -16,7 +16,7 @@ const CELLS = [1, 0, -1].flatMap((y) => [-1, 0, 1].map((x) => ({ x, y }))), MIDD
 
 test('every swing at every cell, with every set of runners: the play can be read, nobody gets lost, and it can be acted out', () => {
   const seen = new Set();
-  for (const bases of BASES) for (const outs of [0, 1, 2]) for (const thrown of CELLS) for (const bat of CELLS) for (let off = -.14; off <= .14; off += .007) {
+  for (const bases of BASES) for (const outs of [0, 1, 2]) for (const thrown of CELLS) for (const bat of [...CELLS, { x: thrown.x, y: thrown.y + 0.35 }, { x: thrown.x, y: thrown.y - 0.5 }, { x: thrown.x, y: thrown.y - 0.8 }]) for (let off = -.14; off <= .14; off += .007) {
     const before = { ...fresh(bases), outs }, { half, play, short, ball } = pitch(before, swing(off, bat), thrown, SPOTS);
     if (!play) { assert.ok(['miss', 'foul'].includes(ball.type)); assert.equal(half.strikes, 1); continue; }
     const where = `${short} ${JSON.stringify({ before, thrown, bat, off })}`; seen.add(short.replace(/\d-.*-\d/, 'DP').replace(/^([FLP]|\d-)\d?/, '$1'));
