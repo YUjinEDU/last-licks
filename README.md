@@ -31,10 +31,11 @@
 ## Highlights
 
 - **Real-Time 1v1 PvP & Ranked Mode**: 3-inning matches (tie-breaker runner on 2nd in extra innings), 6-tier ELO/MMR seasons (**Bronze → Master**), matchmaking queue, 1-click friend invite links (`?room=XXXXXX`), turn timers, and 30s disconnect grace/rejoin.
-- **8 Pitch Types + Velocity Power**: Choose **4-Seam, 2-Seam, Cutter, Slider, Curve, Changeup, Splitter, or Knuckleball** (with knuckle flutter). Hold longer to throw harder (`km/h`) at higher stamina cost — fatigue degrades control.
+- **Free-Aim Borderline Zone & Statcast Tunneling**: Pitch and bat freely anywhere inside or outside the visual 9-box strike zone. **4-Seam, 2-Seam, Cutter, Slider, Curve, Changeup, Splitter, or Knuckleball** (with per-pitch flutter), **LHP/RHP + arm-slot release angles**, true fastball-tunneling late break, and unified count-aware bot pitcher AI.
+- **Physics-Driven Batting & EV/LA Telemetry**: Symmetric launch-angle/exit-velocity contact physics, dynamic HR distance, pitch recap dots (`1–3`), post-pitch speed/type reveal, and color-coded `km/h · LA°` hit badges.
 - **Pitcher Over-the-Shoulder View & Stadium**: Toggle between Catcher View and Pitcher Mound View with animated bleachers, ballpark pennants, live center-field/grandstand scoreboard, home run fireworks & distance (`m`), and walk-off confetti.
 - **8 Fair Arcade Skills & Cosmetics**: Batter (*Hawk Eye, Big Barrel, Clutch Hitter, Speedster*) and Pitcher (*Ice Veins, Trick Pitch, Fireball 165 km/h, Reliever 100% heal*) with custom SVG badges and slash cut-ins. All 8 skills are selectable equally in Ranked PvP.
-- **Pure Skill Challenges & Pro Rules**: Batting Challenge, Pitching Challenge (27-batter perfect game), and PvP disable pitch/bat previews and batting slow-motion for pure real-time reaction skill.
+- **Pure Skill Challenges & Pro Rules**: Batting Challenge, Pitching Challenge (27-batter perfect game), and PvP disable pitch/bat previews for pure real-time 1x reaction skill.
 - **Daily Missions, Titles & Match History**: Claim daily point missions, unlock titles (`Slugger`, `Doctor K`, `Champion`), and track recent PvP match history.
 
 ---

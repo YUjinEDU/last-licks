@@ -14,7 +14,7 @@ import { COSMETICS, SKILLS, batHomerScale, batSizeScale, isTakeConsumable, pitch
 import * as sound from './sound.js';
 import { TEAMS } from './teams.js';
 import { createPanel } from './ui.js';
-import { INK, RED, apart, batAt, cellDelta, clearCelebration, draw, hasCelebration, inks, look, mine, moved, over, pitchAt, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
+import { INK, RED, apart, batAt, cellDelta, clearCelebration, draw, hasCelebration, inks, look, mine, moved, over, pitchAt, releaseSlot, setNightMode, setPitcherCam, size, spawnCelebration } from './view.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const RELEASE = .72, HASTE = 1.9, SWINGS = .095, LATE = .16;   // s until their pitcher lets go; how much faster a play runs than it is drawn; forgiving mobile swing window; s until settled
@@ -105,6 +105,7 @@ const setBanner = (text, sec = 2.6, boost = 0.8) => { bannerText = text; bannerU
 function showSpeed(thrown) {
   if (!thrown?.kmh) return;
   const el = $('speed-badge');
+  delete el.dataset.tier;
   el.textContent = `${thrown.kmh} km/h · ${W.kinds[thrown.kind] || thrown.kind}`;
   el.hidden = false;
   speedUntil = now() + 2.2;
@@ -112,6 +113,7 @@ function showSpeed(thrown) {
 function showHitStat(ball) {
   if (!ball || typeof ball.ev !== 'number' || typeof ball.la !== 'number') return;
   const el = $('speed-badge');
+  el.dataset.tier = ball.type === 'homer' ? 'hr' : (ball.hard || ball.ev >= 156) ? 'hard' : ball.ev < 126 ? 'soft' : 'mid';
   el.textContent = `${ball.ev} km/h · ${ball.la}°`;
   el.hidden = false;
   speedUntil = now() + 2.6;
@@ -179,7 +181,18 @@ function board() {
 // soon: the cell of a press that came before its time and still lasts. thumb: whether the player has a touch screen. hint: what to say when the last word has been read.
 // Times in a pitch are s from t0, on the clock of clock(). cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was when it came down, and the bat or the cell then. swung: the swing { off, x, y } of whoever bats, null if there is none.
 let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
-let past = [], lastBotPitch = null, want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+let past = [], lastBotPitch = null, atBatPitches = [], recapKey = '', want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+const recordRecap = (p) => {
+  if (!p) return;
+  const loc = place(p);
+  atBatPitches.push({ x: loc.x, y: loc.y, ball: !!p.ball });
+  if (atBatPitches.length > 3) atBatPitches.shift();
+};
+const syncRecap = () => {
+  if (!g) { atBatPitches = []; recapKey = ''; return; }
+  const k = `${g.top}|${g.inning}|${g.half?.batter ?? 0}`;
+  if (k !== recapKey) { atBatPitches = []; recapKey = k; }
+};
 const told = {}, tell = (k, times = 3) => (told[k] = (told[k] ?? 0) + 1) <= times ? W[k] : '';
 
 let cutinTimer = null;
@@ -257,7 +270,7 @@ function begin(kind, team, session = null, daily = false) {
   challengeSession = session; challengeInputs = []; isDailyRun = !!daily;
   skillUses = kind === 'match' ? { bat: 1, pitch: 1 } : { bat: 0, pitch: 0 }; skillArmed = null;
   rand = createRng(session?.seed ?? (daily ? dailySeed(kind) : randomSeed()));
-  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; lastBotPitch = null; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
+  document.activeElement?.blur(); g = start(kind, team); salt = rand() * 1000; past = []; lastBotPitch = null; atBatPitches = []; recapKey = ''; scene = null; later = null; away = null; $('menu').hidden = $('card').hidden = true; document.body.classList.remove('away'); document.body.classList.add('live');
   const theirs = team?.color ?? RED, my = team ? mine(theirs) : INK; document.body.style.setProperty('--them', theirs); document.body.style.setProperty('--me', my); colours = [my, theirs];
   board(); updateSkillBtn(); pause(...(kind === 'match' ? W.first(called(team)) : daily ? [W.dailyTag, W[kind][1]] : W[kind]));
 }
@@ -294,6 +307,7 @@ function next(t) {
   const { half } = g, before = mode === 'break' ? null : scene, beforeT = before && (live ? CONTACT + (t - t0) * HASTE : t - t0), same = before && !live && half.strikes + half.balls > 0;
   Object.assign(SPOTS, stand(HOME, half.batter, salt + g.inning * 40)); live = false; swung = null; old = true; board();
   setPitcherCam(pitcherView && g.top);
+  syncRecap();
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1])); breathe(); if (before) scene.follow(before, beforeT, same);
   if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
     const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
@@ -325,6 +339,7 @@ function fly(leaves) {
     bend: apart(thrown),
     curveExp: thrown.magic ? 5.2 : (spec.exp ?? 2.4),
     tunnel,
+    releaseOffset: releaseSlot(thrown),
     wobble: !!spec.wobble,
     wobblePhase: (thrown.x * 3.1 + thrown.y * 1.7 + (thrown.kmh ?? 100) * 0.37) % (Math.PI * 2),
     tint,
@@ -426,6 +441,8 @@ function settle(s, t) {
   if (!field && swung) bring(s + .08);
   if (!r.play) {                                  // nothing in play
     mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
+    if (!field) showSpeed(thrown);
+    recordRecap(thrown);
     if (r.ball.type === 'foul') {
       const a = r.ball.turn * Math.PI / 180;
       const fArc = r.ball.style === 'back' ? 88 : r.ball.style === 'slice' ? 42 : 58;
@@ -873,6 +890,8 @@ pvpClient.onPvpMessage((msg) => {
       else { sound.play.crack(.2); sound.play.glove(); if (wasPitching) sound.play.cheer(.3); }
     } else {
       live = false; shot = 0; look(0); mode = 'gone'; t0 = now(); ends = ev.out ? 1.25 : 0.95;
+      if (!wasPitching) showSpeed(ev.thrown);
+      if (ev.out || ev.switched) { atBatPitches = []; recapKey = ''; } else { syncRecap(); recordRecap(ev.thrown); }
       const basesForScene = ev.switched ? prevState.half.bases : msg.state.half.bases;
       scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => basesForScene[b - 1])); breathe();
       if (ev.swing) swing(scene, 0.16, over(ev.swing));
@@ -948,7 +967,7 @@ function plate(s) {
   if (!g.top) {
     const showRing = !isPro || skillArmed === 'hawk' || thrown?.hawk;
     const ball = !showRing || !thrown ? null : way < (thrown.shows ?? 0) ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
-    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball };
+    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball, recap: atBatPitches };
   }
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
   const hideGuess = isPro && !came && !live;
@@ -957,6 +976,7 @@ function plate(s) {
     bat: hideGuess || (want?.hides && bat === want) ? null : bat,
     hides: !isPro && !!want?.hides && bat === want,
     ball: mode === 'aim' ? cell : (isPro ? null : thrown),
+    recap: atBatPitches,
     gauge: ['aim', 'hold'].includes(mode) && { t: mode === 'hold' ? s - down : 0, row: (mode === 'hold' ? thrown : cell).y, left: skillArmed === 'reliever' ? 1 : g.left.me, greenScale: pitchGreenScale(skillArmed), activeSkill: skillArmed, selectedKind },
   };
 }

@@ -40,6 +40,9 @@ body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-
 #cam-btn { position: fixed; right: 24px; top: 144px; min-height: 38px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 800; z-index: 6; box-shadow: 0 3px 0 var(--ink); }
 #cam-btn.on { background: var(--ink); color: #fff; }
 #speed-badge { position: fixed; left: 50%; top: max(68px, calc(env(safe-area-inset-top) + 58px)); transform: translateX(-50%); padding: 5px 16px; border: 3px solid var(--ink); border-radius: 999px; background: #18352a; color: #f2c14b; font-size: 18px; font-weight: 800; z-index: 6; pointer-events: none; white-space: nowrap; }
+#speed-badge[data-tier="hr"] { background: #f2c14b; color: #16233f; border-color: #16233f; }
+#speed-badge[data-tier="hard"] { background: #bf241b; color: #fff; border-color: #16233f; }
+#speed-badge[data-tier="soft"] { background: #475569; color: #f1f5f9; border-color: #16233f; }
 #pitch-bar { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100vw - 150px); overflow-x: auto; padding: 5px 7px; border: 3px solid var(--ink); border-radius: 15px; background: rgba(255,255,255,.94); z-index: 6; touch-action: pan-x; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #pitch-bar::-webkit-scrollbar { display: none; }
 #pitch-bar button { min-height: 40px; padding: 0 12px; border: 2px solid transparent; border-radius: 10px; background: var(--paper); font-size: 14px; font-weight: 800; white-space: nowrap; flex-shrink: 0; }

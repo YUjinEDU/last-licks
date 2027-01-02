@@ -114,14 +114,14 @@ export class Scene {
   /** The ball rests with a player from t on. */
   hold(t, player) { put(this.ball, { t0: t, held: player }); }
   /** The ball flies from wherever it is to a player's hand or a spot on the ground. arc in feet; bounces for a ground ball; bend: pixels off its way until it breaks. */
-  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend, wobble = false, wobblePhase = 0, curveExp = 2.4, tunnel = 0, tint = null } = {}) {
+  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend, wobble = false, wobblePhase = 0, curveExp = 2.4, tunnel = 0, releaseOffset = null, tint = null } = {}) {
     const last = current(this.ball, t0), from = last.held ?? last.to, spot = end => end instanceof Player ? end.at(t1).spot : end;
     const [a, b] = [spot(from), spot(to)];
     if (!leaves && arc > 4) for (let u = 0.3; u < 0.95; u += 0.1) {                 // a high fly stays in the picture
       const [, y, scale] = project(this.cam, [mix(a[0], b[0], u), mix(a[1], b[1], u)]);
       arc = Math.min(arc, Math.max(4, (y - 75) / scale / (4 * u * (1 - u))));
     }
-    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend, wobble, wobblePhase, curveExp, tunnel, tint });
+    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend, wobble, wobblePhase, curveExp, tunnel, releaseOffset, tint });
     if (to instanceof Player) put(this.ball, { t0: t1, held: to });
   }
   mark(t, kind, spot, lift = 0) { this.marks.push({ t, kind, spot, lift, beside: this.marks.filter(m => m.kind === kind && far(m.spot, spot) < 12).length }); }
@@ -182,7 +182,9 @@ export class Scene {
       wx = (Math.sin(u * Math.PI * 3.5 + ph) * 26 + Math.sin(u * Math.PI * 6.0 + ph * 1.7) * 10) * env;
       wy = (Math.cos(u * Math.PI * 2.8 + ph * 1.3) * 20 + Math.sin(u * Math.PI * 5.2 + ph * 0.6) * 8) * env;
     }
-    return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + bx * off + wx, gy - up - by * off - wy], ground, flying: u < 1 };
+    const [rx, ry] = f.releaseOffset ?? [0, 0];
+    const relFade = 1 - u;
+    return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + rx * relFade + bx * off + wx, gy - up - ry * relFade - by * off - wy], ground, flying: u < 1 };
   }
 
   /**
