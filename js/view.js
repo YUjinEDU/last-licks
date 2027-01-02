@@ -340,21 +340,6 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, reca
   g.globalAlpha = .46 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
   g.globalAlpha = .26 * alpha; g.strokeStyle = INK; g.lineWidth = 1.6; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
   g.globalAlpha = alpha; g.lineWidth = 4; box(x - w, y - h, x + w, y + h, 10); g.stroke();
-  // Previous pitches recap dots (1..3) in the current at-bat for pitch sequencing feel (history only, never reveals next pitch!)
-  if (recap?.length) {
-    recap.forEach((p, i) => {
-      const rx = x + p.x * a, ry = y - p.y * c, rad = Math.max(8, Math.min(13, a * 0.24));
-      g.globalAlpha = 0.72 * alpha;
-      g.fillStyle = p.ball ? OFF : INK;
-      g.beginPath(); g.arc(rx, ry, rad, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = WHITE; g.lineWidth = 2; g.stroke();
-      g.font = `800 ${Math.round(rad * 1.15)}px "National Park", Jua, sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = p.ball ? INK : WHITE;
-      g.fillText(String(i + 1), rx, ry + 0.5);
-    });
-    g.globalAlpha = alpha;
-  }
   if (bat) {
     const end = x + (bat.x + PATH.end * batScale) * a, [top, low] = [1, -1].map((v) => y - (bat.y + v * PATH.half * batScale) * c);
     if (activeSkill === 'longbat') {
@@ -363,6 +348,21 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, reca
     }
     g.fillStyle = activeSkill === 'longbat' ? '#d9381e' : (inks.batStick || inks.bat);
     g.globalAlpha = .3 * alpha; box(Math.min(x - w, end - a) - .3 * a, top, end, low, .4 * a); g.fill(); g.globalAlpha = .48 * alpha; box(end - 2 * PATH.end * batScale * a, top, end, low, .4 * a); g.fill();
+  }
+  // Previous pitches recap dots (1..3) drawn ABOVE batter guess band so both pitchers & batters read them clearly!
+  if (recap?.length) {
+    recap.forEach((p, i) => {
+      const rx = x + p.x * a, ry = y - p.y * c, rad = Math.max(9.5, Math.min(13.5, a * 0.28));
+      g.globalAlpha = 0.88 * alpha;
+      g.fillStyle = p.ball ? OFF : INK;
+      g.beginPath(); g.arc(rx, ry, rad, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = WHITE; g.lineWidth = 2.2; g.stroke();
+      g.font = `800 ${Math.round(rad * 1.12)}px "National Park", Jua, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = p.ball ? INK : WHITE;
+      g.fillText(String(i + 1), rx, ry + 0.5);
+    });
+    g.globalAlpha = alpha;
   }
   if (hides) say('?', x, y, 1.1 * h, inks.bat);
   if (ball) {

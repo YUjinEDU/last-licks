@@ -356,7 +356,16 @@ function release(s, h) {
   if (pvp) {
     soon = null; finger = null; grip = null;
     const sentSkill = !!useSkill;
-    const ok = pvpClient.sendPvp({ type: 'pvp_pitch', x: thrown.x, y: thrown.y, hold: Math.min(bot.FULL, h), useSkill: sentSkill, kind: selectedKind });
+    const ok = pvpClient.sendPvp({
+      type: 'pvp_pitch',
+      x: thrown.x,
+      y: thrown.y,
+      hold: Math.min(bot.FULL, h),
+      useSkill: sentSkill,
+      kind: selectedKind,
+      hand: records.pitcherHand || 'R',
+      slot: records.pitcherSlot || 'three',
+    });
     if (!ok) {
       mode = 'aim';
       p.rest(s);
@@ -376,6 +385,7 @@ function release(s, h) {
   thrown = (activePitchSkill || useKind)
     ? throwWithSkill(thrown, h, g.left.me, activePitchSkill, useKind, rand)
     : bot.thrownAt(thrown, h, g.left.me);
+  thrown = { ...thrown, hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' };
   if (activePitchSkill) thrown._skill = activePitchSkill;
   if (pitchHealAmount(activePitchSkill) > 0) g = { ...g, left: { ...g.left, me: Math.min(1, g.left.me + pitchHealAmount(activePitchSkill)) } };
   showSpeed(thrown);
@@ -871,6 +881,7 @@ pvpClient.onPvpMessage((msg) => {
     thrown = ev.thrown; swung = ev.swing ?? null;
     syncPvpGame(msg.state, { keepSides: !!ev.switched, displayState: ev.switched ? prevState : null });
     if (ev.play) {
+      atBatPitches = []; recapKey = '';
       const big = ev.ball?.type === 'homer';
       setPitcherCam(false);
       look(1); scene = direct(ev.play, 'live', over(ev.thrown)); look(eased());
