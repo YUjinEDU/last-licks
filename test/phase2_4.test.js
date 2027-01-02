@@ -31,8 +31,8 @@ test('Phase 2 skills: steel widens green & saves stamina, magic bends late, hawk
   assert.ok(seen.slow < 0.44);
 
   // Longbat turns a near-miss edge swing into contact
-  const nearMiss = meet(0, { x: 0, y: 0.92 }, { x: 0, y: 0 }, HOMER, 1);
-  const withLong = meet(0, { x: 0, y: 0.92 }, { x: 0, y: 0 }, HOMER, batSizeScale('longbat'));
+  const nearMiss = meet(0, { x: 0, y: 1.08 }, { x: 0, y: 0 }, HOMER, 1);
+  const withLong = meet(0, { x: 0, y: 1.08 }, { x: 0, y: 0 }, HOMER, batSizeScale('longbat'));
   assert.equal(nearMiss.type, 'miss');
   assert.notEqual(withLong.type, 'miss');
 });

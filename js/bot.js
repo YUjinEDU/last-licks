@@ -102,9 +102,10 @@ export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, con
   }
   const [minK, maxK] = spec.kmh ?? [135, 155];
   const fatiguePenalty = (1 - left) * 8;
-  const kmh = Math.max(90, Math.round(minK + power * (maxK - minK) - fatiguePenalty));
-  const travel = spec.travel * (1.12 - 0.22 * power) * (1 + (1 - left) * 0.08);
-  const costScale = 0.65 + 0.95 * power;
+  // Dramatic velocity control: ease up (power=0 -> -8 km/h, 1.30x travel) vs max gas (power=1 -> +3 km/h, 0.78x travel)
+  const kmh = Math.max(82, Math.round((minK - 8) + power * ((maxK + 3) - (minK - 8)) - fatiguePenalty));
+  const travel = spec.travel * (1.30 - 0.52 * power) * (1 + (1 - left) * 0.08);
+  const costScale = 0.6 + 1.05 * power;
   const wildChance = Math.max(0, (1 - left) * (0.18 + 0.38 * power) - controlBonus);
   const missed = rand() < wildChance;
   if (missed) {
@@ -215,9 +216,9 @@ function aiPitch({ skill, left, count, fastBase, shows, slow, rand, lastPitch })
   const hold = TAP + (FULL - TAP) * powerEffort;
   const controlBonus = 0.06 * skill + (ahead ? 0.04 : 0);
   const thrown = thrownPower({ x, y }, kind, hold, left, rand, controlBonus);
-  // Keep travel paced comfortably to the matchup's `fastBase` curve so balance scales smoothly with team strength / batter #
+  // Preserve dramatic bot pace variation (soft change-of-pace vs max gas) scaled to the matchup's `fastBase`
   const spec = ALL_KINDS[thrown.kind] ?? KINDS.fast;
-  const travel = fastBase * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1));
+  const travel = fastBase * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1)) * (1.24 - 0.44 * powerEffort);
   return { ...thrown, travel, shows, slow };
 }
 

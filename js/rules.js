@@ -7,11 +7,11 @@ import { readEvent } from './play.js';
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mix = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
 
-const MISS = 0.118, TURN = 420, PULL = 20;        // balanced 1x real-time swing window (no slow-motion)
-const FAIR = 0.076;                               // how far from the best moment for off-center vertical contact
-export const HOMER = 0.020;                       // ~±20ms (> 1 frame at 60Hz) for crisp 1x real-time batting
+const MISS = 0.148, TURN = 420, PULL = 20;        // generous arcade 1x real-time swing window
+const FAIR = 0.108;                               // forgiving timing window for off-center vertical contact
+export const HOMER = 0.026;                       // crisp rewarding barrel home-run window
 /** The way of the bat in cells: half its height, how far it goes beyond its best spot, and how large the ball is. They touch in the picture whenever they touch here. */
-export const PATH = { half: 0.5, end: 0.5, ball: 0.4 };
+export const PATH = { half: 0.58, end: 0.58, ball: 0.46 };
 const FREE = { x: 0.6, y: 0.5 }, COST = 0.03;     // cells off the best spot that cost nothing; what each cell more costs, as if the swing were so many s further off
 
 /** Where a pitch crosses the plate. */
@@ -82,7 +82,7 @@ const nearest = (spots, names, p) => names.map((n) => [n, far(spots[n], p)]).sor
 export function field(ball, spots, glove = 1) {
   const way = at(ball.turn, 1), along = (n) => spots[n][0] * way[0] + spots[n][1] * way[1], aside = (n) => Math.abs(spots[n][0] * way[1] - spots[n][1] * way[0]);
   if (ball.type === 'ground') {
-    const reach = (ball.hard ? 19 : 30) * glove;
+    const reach = (ball.hard ? 13 : 21) * glove;
     const who = [1, 3, 4, 5, 6].filter((n) => aside(n) < (n === 1 ? 6 : reach)).sort((a, b) => along(a) - along(b))[0];
     if (who) return { who, spot: at(ball.turn, along(who)), caught: false };
   }
@@ -102,7 +102,7 @@ export function field(ball, spots, glove = 1) {
     // Shallow flies draw both middle infielders & outfielders; deeper drives shrink reach so well-struck shots are rewarded.
     const pool = feet < 235 ? [4, 6, 7, 8, 9] : [7, 8, 9];
     const [who, gap] = nearest(spots, pool, spot);
-    const reach = (feet < 235 ? 82 : feet < 318 ? 74 : 50) * glove;
+    const reach = (feet < 235 ? 60 : feet < 318 ? 50 : 38) * glove;
     if (gap < reach) return { who, spot, caught: true };
     const bases = (feet >= 295 && gap >= 72) || (corner && feet >= 275 && gap >= 65)
       ? 3
