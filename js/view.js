@@ -45,20 +45,20 @@ export function size() {
   g.canvas.width = W * dpr; g.canvas.height = H * dpr;
   const w = tall ? 780 : Math.max(1200, 900 * W / H), h = w * H / W, low = h - 900;
   wide = tall ? { ...CAMERAS.tall, w, h, cy: 500 + low * .5 } : { ...CAMERAS.wide, w, h, cx: w / 2, cy: 492 + low };
-  if (tall) {                                     // a tall screen: camera tight behind the catcher for a long pitcher-to-plate sightline
-    const top = h * .28, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 15, back: 28, up: 88, zoom: 620 * k, cx: 390, cy: 0, body: 120 * Math.max(.75, k) };
+  if (tall) {                                     // a tall screen: elevated catcher view with open pitcher-to-plate flight lane
+    const top = h * .29, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 22, back: 60, up: 126, zoom: 670 * k, cx: 390, cy: 0, body: 104 * Math.max(.75, k) };
     near.cy = top - project(near, HOME)[1];
     mound = { w, h, pitch: 12, back: 92, up: 24, zoom: 620 * k, cx: 390, cy: h * 0.44, body: 128 * Math.max(.75, k), reverse: true };
   } else {
-    near = { w, h, pitch: 12, back: 34, up: 26, zoom: 880, cx: w / 2, cy: 265 + low * .55, body: 138 };
+    near = { w, h, pitch: 17.5, back: 64, up: 58, zoom: 820, cx: w / 2, cy: 358 + low * .5, body: 100 };
     mound = { w, h, pitch: 10, back: 92, up: 22, zoom: 860, cx: w / 2, cy: h * 0.47, body: 146, reverse: true };
   }
-  const makeZone = (c, uScale) => {
+  const makeZone = (c, uScale, offset = false) => {
     const [x, y, s] = project(c, PLATE), b = sizeAt(c, PLATE), u = (tall ? 1.45 : 1) * uScale;
-    return { x: x + (u - 1) * .4 * b, y: y - (.12 + .5 * u) * b, w: .46 * u * b, h: .5 * u * b, a: .46 * u * b / 1.5, c: .5 * u * b / 1.5, s, plate: y, b };
+    return { x: offset ? x + (u - 1) * .4 * b : x, y: y - ((offset ? .12 : .13) + .5 * u) * b, w: .46 * u * b, h: .5 * u * b, a: .46 * u * b / 1.5, c: .5 * u * b / 1.5, s, plate: y, b };
   };
-  nearZone = makeZone(near, 1);
-  moundZone = makeZone(mound, 1.32);
+  nearZone = makeZone(near, tall ? 0.84 : 0.90, false);
+  moundZone = makeZone(mound, 1.32, true);
   seen = ''; bgKey = '';
 }
 /** 0: behind the plate (or pitcher mound when pitcherCam is active), 1: high up. */
@@ -322,9 +322,9 @@ function homeGrandstand(info) {
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
 function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, timingProg = null }) {
   const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
-  g.globalAlpha = .8 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
-  g.globalAlpha = .35 * alpha; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
-  g.globalAlpha = alpha; g.lineWidth = 5; box(x - w, y - h, x + w, y + h, 10); g.stroke();
+  g.globalAlpha = .46 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
+  g.globalAlpha = .4 * alpha; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
+  g.globalAlpha = alpha; g.lineWidth = 4; box(x - w, y - h, x + w, y + h, 10); g.stroke();
   if (bat) {
     const end = x + (bat.x + PATH.end * batScale) * a, [top, low] = [1, -1].map((v) => y - (bat.y + v * PATH.half * batScale) * c);
     if (activeSkill === 'longbat') {
