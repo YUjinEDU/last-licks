@@ -1,5 +1,5 @@
 // Lightweight offline-first shell cache for Last Licks (solo play stays playable offline).
-const CACHE = 'last-licks-v3.6';
+const CACHE = 'last-licks-v3.7';
 const SHELL = [
   './',
   './index.html',
@@ -39,14 +39,11 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // HTML/JS/CSS: stale-while-revalidate so updates land seamlessly and offline still works
+  // HTML/JS/CSS: network-first with cache fallback so updates land immediately on reload and offline still works
   e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
+    fetch(req).then((res) => {
+      if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
+      return res;
+    }).catch(() => caches.match(req))
   );
 });
