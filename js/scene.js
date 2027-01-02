@@ -217,10 +217,11 @@ export class Scene {
       out.push({ id: 'shadow' + id, d: `M${n(d.x - r)} ${n(d.y)}L${n(d.x + r)} ${n(d.y)}`, width: d.size * 0.1, opacity: 0.17 * mix(f.from, f.to, clamp((t - f.t0) / (f.t1 - f.t0))) });
     }
     const rawBallScale = project(cam, ball.ground)[2] / project(cam, SPOTS[1])[2];
+    const ballDepth = Math.pow(Math.max(0.4, rawBallScale), 1.35);
     if (ball.flying) {
       const [sx, sy] = project(cam, ball.ground);
-      const sr = Math.max(4, 5.5 * rawBallScale);
-      out.push({ id: 'shadowball', d: `M${n(sx - sr)} ${n(sy)}L${n(sx + sr)} ${n(sy)}`, width: Math.max(4, 5.5 * rawBallScale), opacity: 0.42 });
+      const sr = Math.max(3.5, 5.2 * ballDepth);
+      out.push({ id: 'shadowball', d: `M${n(sx - sr)} ${n(sy)}L${n(sx + sr)} ${n(sy)}`, width: sr, opacity: 0.4 });
     }
 
     for (let i = 0; i < this.dust.length; i++) {
@@ -254,10 +255,10 @@ export class Scene {
         : `M${n(x + s * 0.55)} ${n(cy - s)}L${n(x - s * 0.55)} ${n(cy - s)}L${n(x - s * 0.55)} ${n(cy + s)}L${n(x + s * 0.55)} ${n(cy + s)}M${n(x - s * 0.55)} ${n(cy)}L${n(x + s * 0.4)} ${n(cy)}`;
       out.push({ id: 'mark' + m.kind + i, d, width: k * 0.085, opacity: 1 });
     }
-    // The ball uses true perspective scale (small at the mound, larger crossing the plate) for strong depth perception.
+    // The ball uses exaggerated perspective scale (small at the mound, noticeably larger crossing the plate) for strong depth perception.
     const [px, py] = this.ballAt(tBall - 0.02).xy, long = Math.hypot(bx - px, by - py), cut = long > 26 ? 26 / long : 1;
     const line = `M${n(bx)} ${n(by)}L${n(bx + (px - bx) * cut + 0.1)} ${n(by + (py - by) * cut)}`;
-    const ballW = Math.min(28, Math.max(6.5, 11.5 * rawBallScale));
+    const ballW = Math.min(26, Math.max(6, 9.5 * ballDepth));
     out.push({ id: 'ball', d: line, width: ballW, opacity: ball.flying === false && this.gone && t > this.gone ? 0 : 1 });
     return out;
   }
