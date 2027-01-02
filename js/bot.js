@@ -17,17 +17,17 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
 // travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.79, cost: 1, kmh: [147, 165], arc: 0.3, exp: 2.0, hb: 0.20, ivb: -0.26, color: '#16233f', arrow: '↑' },
-  slider: { travel: 0.94, cost: 1.3, bends: [2, 0], kmh: [127, 145], arc: 0.85, exp: 3.6, hb: -1.35, ivb: 0.48, color: '#2563eb', arrow: '→' },
-  change: { travel: 1.13, cost: 1, kmh: [113, 131], arc: 2.2, exp: 3.1, hb: 0.85, ivb: 0.92, color: '#d97706', arrow: '↓' },
-  curve: { travel: 1.09, cost: 1.3, bends: [1.6, 2.8], kmh: [111, 129], arc: 5.2, exp: 1.9, hb: -0.68, ivb: 1.35, color: '#16a34a', arrow: '↷' },
-  fork: { travel: 0.89, cost: 1.35, bends: [0, 2.6], kmh: [131, 149], arc: 0.4, exp: 4.8, hb: 0.08, ivb: 1.55, color: '#dc2626', arrow: '⤓' },
+  fast: { travel: 0.79, cost: 1, kmh: [147, 165], arc: 0.3, exp: 2.0, tunnel: 0, hb: 0.20, ivb: -0.26, color: '#16233f', arrow: '↑' },
+  slider: { travel: 0.94, cost: 1.3, bends: [2, 0], kmh: [127, 145], arc: 0.65, exp: 3.6, tunnel: 0.50, hb: -2.35, ivb: 0.85, color: '#2563eb', arrow: '→' },
+  change: { travel: 1.13, cost: 1, kmh: [113, 131], arc: 1.4, exp: 3.1, tunnel: 0.44, hb: 1.65, ivb: 1.75, color: '#d97706', arrow: '↓' },
+  curve: { travel: 1.09, cost: 1.3, bends: [1.6, 2.8], kmh: [111, 129], arc: 5.2, exp: 1.9, tunnel: 0, hb: -0.68, ivb: 1.35, color: '#16a34a', arrow: '↷' },
+  fork: { travel: 0.89, cost: 1.35, bends: [0, 2.6], kmh: [131, 149], arc: 0.35, exp: 4.8, tunnel: 0.62, hb: 0.15, ivb: 2.85, color: '#dc2626', arrow: '⤓' },
 };
 export const ALL_KINDS = {
   ...KINDS,
-  twoSeam: { travel: 0.83, cost: 1.05, bends: [-1.9, 1.4], kmh: [141, 159], arc: 0.55, exp: 2.2, hb: 0.78, ivb: 0.48, color: '#ea580c', arrow: '↙' },
-  cutter: { travel: 0.85, cost: 1.15, bends: [2.0, 0.5], kmh: [139, 156], arc: 0.45, exp: 4.4, hb: -0.72, ivb: 0.24, color: '#0284c7', arrow: '↘' },
-  knuckle: { travel: 1.22, cost: 1.1, bends: [1.7, 1.7], kmh: [97, 113], arc: 3.0, exp: 2.0, hb: 0, ivb: 0, wobble: true, color: '#9333ea', arrow: '〰' },
+  twoSeam: { travel: 0.83, cost: 1.05, bends: [-1.9, 1.4], kmh: [141, 159], arc: 0.45, exp: 2.2, tunnel: 0.25, hb: 1.35, ivb: 0.85, color: '#ea580c', arrow: '↙' },
+  cutter: { travel: 0.85, cost: 1.15, bends: [2.0, 0.5], kmh: [139, 156], arc: 0.4, exp: 4.4, tunnel: 0.60, hb: -1.45, ivb: 0.55, color: '#0284c7', arrow: '↘' },
+  knuckle: { travel: 1.22, cost: 1.1, bends: [1.7, 1.7], kmh: [97, 113], arc: 3.0, exp: 2.0, tunnel: 0, hb: 0, ivb: 0, wobble: true, color: '#9333ea', arrow: '〰' },
 };
 export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */

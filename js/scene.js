@@ -114,14 +114,14 @@ export class Scene {
   /** The ball rests with a player from t on. */
   hold(t, player) { put(this.ball, { t0: t, held: player }); }
   /** The ball flies from wherever it is to a player's hand or a spot on the ground. arc in feet; bounces for a ground ball; bend: pixels off its way until it breaks. */
-  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend, wobble = false, wobblePhase = 0, curveExp = 2.4, tint = null } = {}) {
+  fly(t0, t1, to, { arc = 0, bounces = 0, trail = true, high = 0, leaves = false, bend, wobble = false, wobblePhase = 0, curveExp = 2.4, tunnel = 0, tint = null } = {}) {
     const last = current(this.ball, t0), from = last.held ?? last.to, spot = end => end instanceof Player ? end.at(t1).spot : end;
     const [a, b] = [spot(from), spot(to)];
     if (!leaves && arc > 4) for (let u = 0.3; u < 0.95; u += 0.1) {                 // a high fly stays in the picture
       const [, y, scale] = project(this.cam, [mix(a[0], b[0], u), mix(a[1], b[1], u)]);
       arc = Math.min(arc, Math.max(4, (y - 75) / scale / (4 * u * (1 - u))));
     }
-    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend, wobble, wobblePhase, curveExp, tint });
+    put(this.ball, { t0, t1, from, to, arc, bounces, trail, high, low: last.high, bend, wobble, wobblePhase, curveExp, tunnel, tint });
     if (to instanceof Player) put(this.ball, { t0: t1, held: to });
   }
   mark(t, kind, spot, lift = 0) { this.marks.push({ t, kind, spot, lift, beside: this.marks.filter(m => m.kind === kind && far(m.spot, spot) < 12).length }); }
@@ -160,10 +160,22 @@ export class Scene {
       const h = (u ** 0.85) * f.bounces;
       up = mix(up, 3 * s + Math.abs(Math.cos(h * Math.PI)) * 11 * s * (1 - 0.6 * u), clamp(u * 8) * clamp((1 - u) * 8));
     }
-    // Peak-normalized break curve: decouples break TIMING (p: 1.9 early curve -> 4.8 late fork) from break AMPLITUDE ([bx, by] = exact peak px).
-    const p = f.curveExp ?? 2.4;
-    const uPeak = Math.pow(1 / p, 1 / (p - 1)), peak = uPeak - uPeak ** p || 1;
-    const off = (u - u ** p) / peak, [bx, by] = f.bend ?? [0, 0];
+    // Two authentic pitch shapes:
+    //  - tunnel > 0 (fork/cutter/slider/change/twoSeam): DEAD STRAIGHT along the fastball tunnel line until u = tunnel, then breaks sharply into the plate!
+    //  - tunnel === 0 (curve/fast): continuous peak-normalized parabola right out of the hand.
+    const [bx, by] = f.bend ?? [0, 0];
+    let off;
+    if (f.tunnel > 0) {
+      if (u <= f.tunnel) off = u;
+      else {
+        const k = (u - f.tunnel) / (1 - f.tunnel);
+        off = u * (1 - k * k * (2.2 - 1.2 * k));
+      }
+    } else {
+      const p = f.curveExp ?? 2.4;
+      const uPeak = Math.pow(1 / p, 1 / (p - 1)), peak = uPeak - uPeak ** p || 1;
+      off = (u - u ** p) / peak;
+    }
     let wx = 0, wy = 0;
     if (f.wobble) {
       const env = Math.sin(u * Math.PI), ph = f.wobblePhase ?? 0;
