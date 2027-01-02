@@ -76,7 +76,7 @@ export function verifyChallenge({ mode, seed, inputs }) {
         timingSamples.push(input.off);
       }
       const r = pitch(g.half, swung, thrown, spots, {});
-      g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost);
+      g = tire(walkOff({ ...g, half: r.half }), (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost);
       g = turn(g);
     } else {
       const k = g.seen + g.half.batter - 1;

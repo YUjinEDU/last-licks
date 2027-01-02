@@ -320,7 +320,7 @@ function homeGrandstand(info) {
 }
 
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
-function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, timingProg = null }) {
+function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
   const { x, y, w, h, a, c } = curZone(), box = (l, t, r, b, round) => { g.beginPath(); g.roundRect(l, t, r - l, b - t, round); };
   g.globalAlpha = .46 * alpha; g.fillStyle = WHITE; box(x - w, y - h, x + w, y + h, 10); g.fill();
   g.globalAlpha = .4 * alpha; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); for (const i of [-.5, .5]) { g.moveTo(x + i * a, y - h); g.lineTo(x + i * a, y + h); g.moveTo(x - w, y + i * c); g.lineTo(x + w, y + i * c); } g.stroke();
@@ -356,22 +356,6 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null, timi
       g.moveTo(bx, by - ry); g.lineTo(bx, by - ry * 0.45);
       g.moveTo(bx, by + ry * 0.45); g.lineTo(bx, by + ry);
       g.stroke();
-    }
-  }
-  // Shrinking timing ring: tightens around pitch spot when visible, or around the whole zone in pro/PvP (zero location leak!).
-  if (timingProg !== null && timingProg >= 0 && timingProg <= 1.25) {
-    const sweet = timingProg >= 0.90 && timingProg <= 1.08;
-    const shrink = Math.max(0.92, 1 + Math.max(0, 1 - timingProg) * 2.1);
-    g.globalAlpha = (sweet ? 0.92 : 0.42 + 0.35 * Math.min(1, timingProg)) * alpha;
-    g.strokeStyle = sweet ? '#facc15' : nightMode ? '#7dd3fc' : INK;
-    g.lineWidth = sweet ? 6 : 3.2;
-    if (ball) {
-      const at = place(ball), bx = x + at.x * a, by = y - at.y * c;
-      g.beginPath(); g.ellipse(bx, by, PATH.ball * a * shrink, PATH.ball * c * shrink, 0, 0, 7); g.stroke();
-    } else {
-      g.setLineDash([10, 8]);
-      g.beginPath(); g.ellipse(x, y, w * 0.72 * shrink, h * 0.72 * shrink, 0, 0, 7); g.stroke();
-      g.setLineDash([]);
     }
   }
   g.globalAlpha = 1;

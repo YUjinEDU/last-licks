@@ -50,7 +50,7 @@ export function play(mode, them, p, log = {}) {
       const c = PITCHES[p.pitches](want.hides ? null : want, n, past, half), hold = c.off ? (bot.MARKS[0] + bot.MARKS[1]) / 2 : bot.MARKS[bot.CHOICE[c.y].indexOf(c.kind)]; t = bot.thrownAt(c, hold + bell() * p.hand * .8, g.left.me);
       r = pitch(half, bot.swing(b, t, want, half.strikes, past, rand), t, spots, { homer: t.slip ? .02 : bot.room(b) }); past.push(bot.remember(t, want, half.strikes)); count(log, r);
     } else { t = mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(them, g.left.them, half, rand); r = pitch(half, bats(p, t), t, spots, mode === 'bat' ? {} : { glove: bot.reach(them) }); count(log.mine ??= {}, r); }
-    g = next(tire({ ...g, half: r.half }, bot.KINDS[t.kind].cost));
+    g = next(tire({ ...g, half: r.half }, (bot.ALL_KINDS[t.kind] ?? bot.KINDS.fast).cost));
   }
   return { g, n };
 }

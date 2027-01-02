@@ -69,7 +69,7 @@ test('verifyChallenge deterministically replays bat challenge and detects roboti
     const swung = thrown.ball ? null : { off: ((idx % 7) - 3) * 0.015, x: p.x, y: p.y };
     inputs.push(swung);
     const r = pitch(g.half, swung, thrown, spots, {});
-    g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost);
+    g = tire(walkOff({ ...g, half: r.half }), (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost);
     g = turn(g);
     idx++;
   }
@@ -111,7 +111,7 @@ test('verifyChallenge deterministically replays pitch challenge', () => {
     const swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
     const strikesBefore = g.half.strikes;
     const r = pitch(g.half, swung, thrown, spots, { homer: thrown.slip ? 0.02 : bot.room(want.who) });
-    g = tire(walkOff({ ...g, half: r.half }), bot.KINDS[thrown.kind].cost);
+    g = tire(walkOff({ ...g, half: r.half }), (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost);
     past.push(bot.remember(thrown, want, strikesBefore));
     g = turn(g);
     i++;
