@@ -91,9 +91,9 @@ export const releaseSlot = (pitch) => {
   const slot = pitch.slot || 'three';
   // Compensate GLYPHS[1].hand x (-0.14) so LHP never cancels out to the center of '1'.
   const baseFix = 0.14 * bodyH;
-  if (slot === 'over') return [baseFix - dir * 0.16 * bodyH, 0.54 * bodyH];
-  if (slot === 'side') return [baseFix - dir * 0.86 * bodyH, -0.22 * bodyH];
-  return [baseFix - dir * 0.48 * bodyH, 0.18 * bodyH];
+  if (slot === 'over') return [baseFix - dir * 0.16 * bodyH, 0.50 * bodyH];
+  if (slot === 'side') return [baseFix - dir * 0.56 * bodyH, -0.14 * bodyH];
+  return [baseFix - dir * 0.36 * bodyH, 0.16 * bodyH];
 };
 const cells = (px, py) => { const z = curZone(), c = curNear(), k = c.w / innerWidth; return { x: px * k / z.a, y: -py * k / z.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });
 /** Where a point of the page is, in cells from the middle of the zone. */

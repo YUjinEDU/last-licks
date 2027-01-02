@@ -246,8 +246,8 @@ const pitcherPoses = (hand = 'R', slot = 'three', reverse = false) => {
     rel: { lean: dir * 0.10, bend: 0.82, tall: 1.12, rx: -dir * 0.06, ry: 0.20 },
   };
   if (slot === 'side') return {
-    wind: { lean: -dir * 0.52, bend: -dir * 0.44, tall: 0.82, rx: -dir * 0.36, ry: -0.18 },
-    rel: { lean: -dir * 0.42, bend: -0.32, tall: 0.78, rx: -dir * 0.40, ry: -0.22 },
+    wind: { lean: -dir * 0.36, bend: -dir * 0.30, tall: 0.88, rx: -dir * 0.24, ry: -0.12 },
+    rel: { lean: -dir * 0.28, bend: -0.18, tall: 0.84, rx: -dir * 0.26, ry: -0.14 },
   };
   return {
     wind: { lean: -dir * 0.30, bend: -dir * 0.26, tall: 1.08, rx: -dir * 0.20, ry: 0.12 },
