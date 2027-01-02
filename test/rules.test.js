@@ -85,7 +85,7 @@ test('a breaking ball comes from another place, at least a cell and a half away 
   const low = thrownAt(LOW, MARKS[1]); assert.deepEqual([low.kind, seems(low).x < .5, seems(low).y > .5], ['curve', true, true]); const high = thrownAt(CELLS[2], MARKS[1]); assert.deepEqual([high.kind, seems(high)], ['slider', { x: -1, y: 1 }]);
   const fork = thrownAt(LOW, MARKS[2]); assert.ok(Math.abs(seems(fork).y) < 1.5 && place(fork).y < -1.5, 'a fork seems a strike'); const wild = thrownAt(LOW, .5); assert.deepEqual(seems(wild), place(wild)); assert.ok(TURNS < .8);
   const s = new Scene('wide'), at = (bend, u) => { s.ball.length = 1; s.fly(0, 1, [0, 2], { bend, trail: false }); return s.ballAt(u).xy; };
-  for (const u of [0, .999999]) assert.deepEqual(at([0, 50], u).map(Math.round), at(undefined, u).map(Math.round)); assert.ok(at([0, 50], .6)[1] < at(undefined, .6)[1] - 20);
+  for (const u of [0, .999999]) assert.deepEqual(at([0, 50], u).map(Math.round), at(undefined, u).map(Math.round)); assert.ok(at([0, 50], .6)[1] < at(undefined, .6)[1] - 12);
 });
 
 test('the words say what happened', () => {

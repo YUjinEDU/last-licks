@@ -17,17 +17,17 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
 // travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.82, cost: 1, kmh: [142, 160], arc: 0.3, exp: 3.0, color: '#16233f', arrow: '↑' },
-  slider: { travel: 0.98, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.9, exp: 4.8, color: '#2563eb', arrow: '→' },
-  change: { travel: 1.18, cost: 1, kmh: [108, 126], arc: 2.5, exp: 3.4, color: '#d97706', arrow: '↓' },
-  curve: { travel: 1.14, cost: 1.3, bends: [1.6, 2.8], kmh: [106, 124], arc: 4.6, exp: 3.1, color: '#16a34a', arrow: '↷' },
-  fork: { travel: 0.92, cost: 1.35, bends: [0, 2.6], kmh: [126, 144], arc: 0.5, exp: 5.8, color: '#dc2626', arrow: '⤓' },
+  fast: { travel: 0.79, cost: 1, kmh: [147, 165], arc: 0.3, exp: 2.0, hb: 0.7, ivb: -0.9, color: '#16233f', arrow: '↑' },
+  slider: { travel: 0.94, cost: 1.3, bends: [2, 0], kmh: [127, 145], arc: 0.85, exp: 2.5, hb: -3.8, ivb: 1.3, color: '#2563eb', arrow: '→' },
+  change: { travel: 1.13, cost: 1, kmh: [113, 131], arc: 2.2, exp: 2.4, hb: 2.6, ivb: 2.8, color: '#d97706', arrow: '↓' },
+  curve: { travel: 1.09, cost: 1.3, bends: [1.6, 2.8], kmh: [111, 129], arc: 4.8, exp: 2.1, hb: -2.3, ivb: 4.6, color: '#16a34a', arrow: '↷' },
+  fork: { travel: 0.89, cost: 1.35, bends: [0, 2.6], kmh: [131, 149], arc: 0.45, exp: 2.9, hb: 0.3, ivb: 4.4, color: '#dc2626', arrow: '⤓' },
 };
 export const ALL_KINDS = {
   ...KINDS,
-  twoSeam: { travel: 0.86, cost: 1.05, bends: [-1.9, 1.4], kmh: [136, 154], arc: 0.6, exp: 4.0, color: '#ea580c', arrow: '↙' },
-  cutter: { travel: 0.88, cost: 1.15, bends: [2.0, 0.5], kmh: [134, 151], arc: 0.55, exp: 5.2, color: '#0284c7', arrow: '↘' },
-  knuckle: { travel: 1.28, cost: 1.1, bends: [1.7, 1.7], kmh: [92, 108], arc: 3.0, exp: 2.7, wobble: true, color: '#9333ea', arrow: '〰' },
+  twoSeam: { travel: 0.83, cost: 1.05, bends: [-1.9, 1.4], kmh: [141, 159], arc: 0.55, exp: 2.3, hb: 2.6, ivb: 1.6, color: '#ea580c', arrow: '↙' },
+  cutter: { travel: 0.85, cost: 1.15, bends: [2.0, 0.5], kmh: [139, 156], arc: 0.5, exp: 2.6, hb: -2.0, ivb: 0.6, color: '#0284c7', arrow: '↘' },
+  knuckle: { travel: 1.22, cost: 1.1, bends: [1.7, 1.7], kmh: [97, 113], arc: 3.0, exp: 2.0, hb: 0, ivb: 0, wobble: true, color: '#9333ea', arrow: '〰' },
 };
 export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
@@ -60,7 +60,7 @@ export const green = (left) => 0.055 + 0.045 * left;
 export function thrownAt({ x, y }, t, left = 1) {
   const i = MARKS.reduce((best, m, k) => Math.abs(t - m) < Math.abs(t - MARKS[best]) ? k : best, 0), kind = CHOICE[y][i], { travel, kmh } = KINDS[kind];
   const speed = kmh ? Math.round(kmh[0] + (kmh[1] - kmh[0]) * (0.45 + 0.45 * left)) : 145;
-  if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 1, kmh: 128 };
+  if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.96, kmh: 133 };
   if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, kmh: speed - 4, missed: true, ...beyond(x, y, t > MARKS[0]) };
   if (kind === 'fork') {
     if (y === -1) return { x, y, kind, travel, kmh: speed, ball: true, at: { x, y: -2 } };
@@ -78,7 +78,7 @@ export function thrownPower({ x, y }, kind, t, left = 1, rand = Math.random, con
   // Over-holding past 95% hangs in the middle (slip)
   const slipLine = 0.93 + 0.05 * left + controlBonus * 0.06;
   if (power > slipLine) {
-    return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.96, kmh: 126, power, costScale: 1.3 };
+    return { x: 0, y: 0, kind: 'fast', slip: true, travel: 0.92, kmh: 131, power, costScale: 1.3 };
   }
   const [minK, maxK] = spec.kmh ?? [135, 155];
   const fatiguePenalty = (1 - left) * 8;
@@ -151,13 +151,16 @@ function theirs(fast, missed, bends, shows, middle, slow, rand) {
   const spec = ALL_KINDS[kind] ?? KINDS.fast;
   const out = rand() < missed;
   const travel = fast * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1));
-  if (out) return { x, y, kind, travel, shows, slow, missed: true, ...beyond(x, y, rand() < 0.5) };
+  const [minK, maxK] = spec.kmh ?? [140, 158];
+  const speedRatio = clamp((1.30 - fast) / 0.45, 0, 1);
+  const kmh = Math.round(minK + (maxK - minK) * (0.25 + 0.65 * speedRatio));
+  if (out) return { x, y, kind, travel, kmh, shows, slow, missed: true, ...beyond(x, y, rand() < 0.5) };
   if (kind === 'fork') {
     return y === -1
-      ? { x, y, kind, travel, shows, slow, ball: true, at: { x, y: -2 } }
-      : { x, y: y - 1, kind, travel, shows, slow };
+      ? { x, y, kind, travel, kmh, shows, slow, ball: true, at: { x, y: -2 } }
+      : { x, y: y - 1, kind, travel, kmh, shows, slow };
   }
-  return { x, y, kind, travel, shows, slow };
+  return { x, y, kind, travel, kmh, shows, slow };
 }
 const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
 /** A better arm is quicker, bends more pitches, paints corners more often, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */

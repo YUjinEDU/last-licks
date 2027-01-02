@@ -115,7 +115,7 @@ test('New pitch types, power velocity, reliever/fireball/clutch skills, daily mi
   const hard = bot.thrownPower({ x: 0, y: 0 }, 'twoSeam', 1.0, 1, () => 0.99);
   assert.ok(hard.kmh > soft.kmh);
   assert.ok(hard.costScale > soft.costScale);
-  assert.equal(bot.ALL_KINDS.knuckle.kmh[0], 92);
+  assert.equal(bot.ALL_KINDS.knuckle.kmh[0], 97);
 
   // Forkball always drops downward (never floats upward) and all 8 pitches have color/arrow
   const forkHigh = bot.thrownPower({ x: 0, y: 1 }, 'fork', 0.8, 1, () => 0.99);
