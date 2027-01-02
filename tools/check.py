@@ -179,7 +179,7 @@ def main(args):
         name, contexts = args[0], []; print(name)
 
         def new(viewport={'width': 390, 'height': 844}, locale='ko-KR', touch=True):
-            c = browser.new_context(viewport=viewport, locale=locale, has_touch=touch); contexts.append(c); page = c.new_page()
+            c = browser.new_context(viewport=viewport, locale=locale, has_touch=touch, service_workers='block'); contexts.append(c); page = c.new_page()
             page.on('pageerror', lambda e: check('no errors on the page', False, e)); page.on('console', lambda m: m.type == 'error' and check('no errors on the page', False, m.text)); return Game(page, url)
         try: PARTS[name](new)
         except Exception as e: check(name + ' came to its end', False, str(e).splitlines()[0])

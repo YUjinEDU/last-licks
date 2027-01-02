@@ -14,6 +14,7 @@ const EASE = {
 const current = (list, t) => { let found = list[0]; for (const i of list) if (i.t0 <= t) found = i; else break; return found; };
 const put = (list, item) => { while (list.length > 1 && list.at(-1).t0 > item.t0) list.pop(); list.push(item); };
 const FAR_TO_NEAR = ['8', '7', '9', '6', '4', 'r2', '5', '3', 'r1', 'r3', '1', 'B', '2'];
+const FAR_TO_NEAR_REV = [...FAR_TO_NEAR].reverse();
 export const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 class Player {
@@ -195,41 +196,61 @@ export class Scene {
     const out = [], cam = this.cam, ball = this.ballAt(tBall), n = v => v.toFixed(1);
     const [bx, by] = ball.xy, bodySize = sizeAt(cam, ball.ground);
 
-    for (const [i, f] of this.ball.filter(f => f.trail && f.t1).entries()) {
-      const pts = Array.from({ length: 14 }, (_, k) => this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 13 * 0.999, Math.max(f.t0, t))).xy);
-      out.push({ id: 'trail' + i, tint: f.tint, d: 'M' + pts.map(p => p.map(n).join(' ')).join('L'), width: f.tint ? 6 : 4.5, opacity: t >= f.t0 ? (f.tint ? 0.85 : 0.65) : 0 });
+    for (let i = 0; i < this.ball.length; i++) {
+      const f = this.ball[i];
+      if (!f.trail || !f.t1 || t < f.t0) continue;
+      const pts = [];
+      for (let k = 0; k < 14; k++) {
+        const pt = this.ballAt(Math.min(f.t0 + (f.t1 - f.t0) * k / 13 * 0.999, t)).xy;
+        pts.push(n(pt[0]) + ' ' + n(pt[1]));
+      }
+      out.push({ id: 'trail' + i, tint: f.tint, d: 'M' + pts.join('L'), width: f.tint ? 6 : 4.5, opacity: f.tint ? 0.85 : 0.65 });
     }
-    const orderIds = cam.reverse ? [...FAR_TO_NEAR].reverse() : FAR_TO_NEAR;
-    const drawn = orderIds.filter(id => this.players[id]).map(id => [id, this.players[id], this.players[id].drawn(t, ball.xy)]);
+    const orderIds = cam.reverse ? FAR_TO_NEAR_REV : FAR_TO_NEAR;
+    const drawn = [];
+    for (let i = 0; i < orderIds.length; i++) {
+      const id = orderIds[i], p = this.players[id];
+      if (p) drawn.push([id, p, p.drawn(t, ball.xy)]);
+    }
     for (const [id, p, d] of drawn) {
       const r = d.size * (0.27 - Math.min(0.12, d.up * 0.4)), f = current(p.fades, t);
       out.push({ id: 'shadow' + id, d: `M${n(d.x - r)} ${n(d.y)}L${n(d.x + r)} ${n(d.y)}`, width: d.size * 0.1, opacity: 0.17 * mix(f.from, f.to, clamp((t - f.t0) / (f.t1 - f.t0))) });
     }
-    const [sx, sy] = project(cam, ball.ground);
-    out.push({ id: 'shadowball', d: `M${n(sx - 4)} ${n(sy)}L${n(sx + 4)} ${n(sy)}`, width: 5, opacity: ball.flying ? 0.3 : 0 });
+    if (ball.flying) {
+      const [sx, sy] = project(cam, ball.ground);
+      out.push({ id: 'shadowball', d: `M${n(sx - 4)} ${n(sy)}L${n(sx + 4)} ${n(sy)}`, width: 5, opacity: 0.3 });
+    }
 
-    for (const [i, m] of this.dust.entries()) {
-      const u = clamp((t - m.t) / 0.45), [x, y] = project(cam, m.spot), k = bodySize * 0.2, e = 0.4 + EASE.out(u);
-      out.push({ id: 'dust' + i, d: [[-1, -0.1], [-0.7, -0.5], [0.7, -0.5], [1, -0.1]].map(([a, b]) => `M${n(x + a * k * e)} ${n(y + b * k * e)}L${n(x + a * k * (e + 0.35 * (1 - u)))} ${n(y + b * k * (e + 0.35 * (1 - u)))}`).join(''), width: 3.5, opacity: u > 0 && u < 1 ? 0.55 * (1 - u) : 0 });
+    for (let i = 0; i < this.dust.length; i++) {
+      const m = this.dust[i], u = clamp((t - m.t) / 0.45);
+      if (u <= 0 || u >= 1) continue;
+      const [x, y] = project(cam, m.spot), k = bodySize * 0.2, e = 0.4 + EASE.out(u);
+      out.push({ id: 'dust' + i, d: [[-1, -0.1], [-0.7, -0.5], [0.7, -0.5], [1, -0.1]].map(([a, b]) => `M${n(x + a * k * e)} ${n(y + b * k * e)}L${n(x + a * k * (e + 0.35 * (1 - u)))} ${n(y + b * k * (e + 0.35 * (1 - u)))}`).join(''), width: 3.5, opacity: 0.55 * (1 - u) });
     }
     for (const b of this.bats) {
-      const s = t - b.swing;
+      const s = t - b.swing, curBat = this.batAt(b, t);
       if (s > 0.02 && s < 0.3) {                                      // the way the bat has just come
-        const way = Array.from({ length: 7 }, (_, i) => this.batAt(b, Math.max(b.swing, t - i * 0.012)).tip);
-        out.push({ id: 'batway', d: 'M' + way.map(p => p.map(n).join(' ')).join('L'), width: this.batAt(b, t).size * 0.11, opacity: 0.4 * clamp((0.3 - s) / 0.12) });
+        const way = [n(curBat.tip[0]) + ' ' + n(curBat.tip[1])];
+        for (let i = 1; i < 7; i++) {
+          const tip = this.batAt(b, Math.max(b.swing, t - i * 0.012)).tip;
+          way.push(n(tip[0]) + ' ' + n(tip[1]));
+        }
+        out.push({ id: 'batway', d: 'M' + way.join('L'), width: curBat.size * 0.11, opacity: 0.4 * clamp((0.3 - s) / 0.12) });
       }
-      const { hand: [hx, hy], tip: [tx, ty], size } = this.batAt(b, t);
+      const { hand: [hx, hy], tip: [tx, ty], size } = curBat;
       out.push({ id: 'bat', d: `M${n(hx)} ${n(hy)}L${n(tx)} ${n(ty)}`, width: size * 0.09, opacity: mix(1, 0.35, clamp((t - b.drop - 0.3) / 0.6)) });
     }
     for (const [id, p, d] of drawn) {
       const f = current(p.fades, t);
       out.push({ id: 'body' + id, body: true, char: p.char, d: stroke(p.char, d.x, d.y - d.up * d.size, d.size, d.pose, d.extra), width: d.size * PEN_WIDTH, opacity: mix(f.from, f.to, clamp((t - f.t0) / (f.t1 - f.t0))) });
     }
-    for (const [i, m] of this.marks.entries()) {
+    for (let i = 0; i < this.marks.length; i++) {
+      const m = this.marks[i];
+      if (t < m.t) continue;
       const u = clamp((t - m.t) / 0.14), [x0, y] = project(cam, m.spot), k = sizeAt(cam, m.spot), x = x0 + m.beside * k * 0.6, s = k * 0.3 * mix(1.9, 1, EASE.out(u)), cy = y - k * (0.4 + m.lift);
       const d = m.kind === 'X' ? `M${n(x - s)} ${n(cy - s)}L${n(x + s)} ${n(cy + s)}M${n(x + s)} ${n(cy - s)}L${n(x - s)} ${n(cy + s)}`
         : `M${n(x + s * 0.55)} ${n(cy - s)}L${n(x - s * 0.55)} ${n(cy - s)}L${n(x - s * 0.55)} ${n(cy + s)}L${n(x + s * 0.55)} ${n(cy + s)}M${n(x - s * 0.55)} ${n(cy)}L${n(x + s * 0.4)} ${n(cy)}`;
-      out.push({ id: 'mark' + m.kind + i, d, width: k * 0.085, opacity: t >= m.t ? 1 : 0 });
+      out.push({ id: 'mark' + m.kind + i, d, width: k * 0.085, opacity: 1 });
     }
     // The ball smears a little along its path, so that speed can be seen in a still.
     const [px, py] = this.ballAt(tBall - 0.02).xy, long = Math.hypot(bx - px, by - py), cut = long > 26 ? 26 / long : 1;

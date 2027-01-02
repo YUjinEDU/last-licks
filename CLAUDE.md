@@ -4,7 +4,7 @@ Browser & mobile baseball game (1-inning solo dojo, bat/pitch challenges, and 3-
 
 ## Before a push
 - Work on a feature branch before merging into `main`.
-- `npm test` (32 unit/rules/balance/replay/font tests) and `npm --prefix server test` (REST + WebSocket PvP tests).
+- `npm test` (33 unit/rules/balance/replay/skills/font tests) and `npm --prefix server test` (REST + WebSocket PvP tests).
 - `uv run tools/check.py chrome` after input or rendering changes.
 - After adding or editing Korean UI strings in `js/words.js`: run `uv run tools/font.py` so `fonts/Jua.woff2` and `fonts/Jua.txt` stay in sync.
 - Check `git config user.email` before committing (use GitHub noreply address).

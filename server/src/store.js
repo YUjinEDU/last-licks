@@ -373,12 +373,24 @@ function createFirestoreStore(db, Timestamp) {
         const snap = await boardCol('ranked', period).orderBy('mmr', 'desc').limit(limit).get();
         return snap.docs.map((d, i) => ({ rank: i + 1, ...d.data() }));
       }
-      const snap = await boardCol(mode, period).orderBy('score', 'desc').limit(limit * 2).get();
-      const rows = snap.docs.map((d) => d.data());
-      return rows
-        .sort((a, b) => compareEntries(mode, a, b))
-        .slice(0, limit)
-        .map((e, i) => ({ rank: i + 1, ...e }));
+      try {
+        const col = boardCol(mode, period);
+        const q = mode === 'pitch'
+          ? col.orderBy('score', 'desc').orderBy('pitches', 'asc').orderBy('achievedAt', 'asc').limit(limit)
+          : col.orderBy('score', 'desc').orderBy('achievedAt', 'asc').limit(limit);
+        const snap = await q.get();
+        return snap.docs.map((d, i) => ({ rank: i + 1, ...d.data() }));
+      } catch (err) {
+        if (err?.code === 9) {
+          const snap = await boardCol(mode, period).orderBy('score', 'desc').limit(limit * 2).get();
+          const rows = snap.docs.map((d) => d.data());
+          return rows
+            .sort((a, b) => compareEntries(mode, a, b))
+            .slice(0, limit)
+            .map((e, i) => ({ rank: i + 1, ...e }));
+        }
+        throw err;
+      }
     },
     async recordRankedStanding({ season, entry }) {
       await boardCol('ranked', season).doc(entry.uid).set(entry);

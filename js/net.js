@@ -11,6 +11,8 @@ let state = {
   user: null,
   fbAuth: null,
   fbGoogleProvider: null,
+  lastMeUid: null,
+  lastMeAt: 0,
 };
 
 const listeners = new Set();
@@ -114,7 +116,13 @@ async function initFirebase() {
       if (mySeq !== tokenSeq) return;
       state.token = token;
       try {
+        if (state.lastMeUid === fbUser.uid && Date.now() - state.lastMeAt < 5000 && state.user?.records) {
+          saveSession(token, state.user);
+          return;
+        }
         const { user } = await api('/api/me');
+        state.lastMeUid = user?.uid ?? fbUser.uid;
+        state.lastMeAt = Date.now();
         if (mySeq === tokenSeq) saveSession(token, user);
       } catch {
         if (mySeq !== tokenSeq) return;
@@ -157,6 +165,8 @@ export async function initNet() {
     if (state.token) {
       try {
         const { user } = await api('/api/me');
+        state.lastMeUid = user?.uid ?? null;
+        state.lastMeAt = Date.now();
         saveSession(state.token, user);
       } catch (e) {
         if (e.status === 401) saveSession(null, null);
@@ -167,6 +177,17 @@ export async function initNet() {
   }
   notify();
   return getState();
+}
+
+export async function requestWsTicket() {
+  if (!state.online || !state.token) return null;
+  try {
+    const res = await api('/api/ws-ticket', { method: 'POST', timeoutMs: 3500 });
+    return res?.ticket || null;
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
 }
 
 export async function refreshMe() {

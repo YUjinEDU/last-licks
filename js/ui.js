@@ -75,6 +75,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
     el.hidden = false;
   }
 
+  let lastFocus = null, lbReqSeq = 0, histReqSeq = 0;
   const close = ({ keepWait = false, clearToast = false } = {}) => {
     stopPrepCountdown();
     if (clearToast && incomingChallenge) {
@@ -108,6 +109,10 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
     onlineListRenderFn = null;
     profileReqUid = null;
     profileStatusRefreshFn = null;
+    if (lastFocus && typeof lastFocus.focus === 'function' && !isInGame()) {
+      try { lastFocus.focus({ preventScroll: true }); } catch {}
+    }
+    lastFocus = null;
   };
   $('panel-close').onclick = () => close();
 
@@ -230,6 +235,8 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         player_busy: W.challengeBusy,
         player_offline: W.challengeOffline,
         invite_expired: W.challengeDeclined(null),
+        internal_error: W.errInternal,
+        invalid_target: W.errInvalidTarget,
       };
       const text = errMap[msg.code] || W.rankOffline;
       if (!panel.hidden && currentView === 'profile' && msg.code === 'not_found') {
@@ -248,6 +255,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
 
   function open(title, renderFn, viewId = null) {
     stopPrepCountdown();
+    if (panel.hidden && document.activeElement && document.activeElement !== document.body) {
+      lastFocus = document.activeElement;
+    }
     currentView = viewId;
     pvpErrEl = null;
     onlineTabBtnEl = null;
@@ -258,6 +268,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
     bodyEl.replaceChildren();
     renderFn(bodyEl);
     panel.hidden = false;
+    $('panel-close')?.focus({ preventScroll: true });
   }
 
   function showStats() {
@@ -733,8 +744,33 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       addRuleRow(W.rulePitchSec, [[10, W.ruleSecVal(10)], [15, W.ruleSecVal(15)], [20, W.ruleSecVal(20)]], prep.rules.pitchSec, (v) => sendRule({ pitchSec: v }));
       root.append(rulesBox);
 
-      // Actions: Ready / Leave
+      // Fair Ranked / PvP Skill Selector: ALL 8 skills selectable regardless of solo point unlocks!
       const mePlayer = prep.players.find((p) => p.uid === prep.meUid);
+      if (prep.mode === 'ranked' || prep.rules.skills) {
+        const skBox = document.createElement('div');
+        skBox.className = 'prep-skills';
+        const skH = document.createElement('small');
+        skH.textContent = W.prepSkillTitle;
+        skBox.append(skH);
+        const mkRow = (role) => {
+          const row = document.createElement('div');
+          row.className = 'prep-skill-row';
+          for (const sk of Object.values(SKILLS).filter((x) => x.role === role)) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'prep-skill-btn' + (mePlayer?.loadout?.[role] === sk.id ? ' on' : '');
+            b.textContent = W.skillName[sk.id] || sk.id;
+            b.ariaPressed = String(mePlayer?.loadout?.[role] === sk.id);
+            b.onclick = () => pvpClient.sendPvp({ type: 'prep_loadout', [role]: sk.id });
+            row.append(b);
+          }
+          return row;
+        };
+        skBox.append(mkRow('bat'), mkRow('pitch'));
+        root.append(skBox);
+      }
+
+      // Actions: Ready / Leave
       const isReady = !!mePlayer?.ready;
       const acts = document.createElement('div');
       acts.className = 'prep-actions';
@@ -786,6 +822,8 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       box.className = 'pvp-box';
       const errEl = document.createElement('p');
       errEl.className = 'auth-err';
+      errEl.setAttribute('role', 'alert');
+      errEl.setAttribute('aria-live', 'polite');
       pvpErrEl = errEl;
 
       // Tier badge summary
@@ -968,7 +1006,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       const rankedBtn = document.createElement('button');
       rankedBtn.type = 'button';
       rankedBtn.className = 'pvp-cta';
-      rankedBtn.innerHTML = `${W.rankedBtn}<small>${W.rankedDesc}</small>`;
+      const rkSmall = document.createElement('small');
+      rkSmall.textContent = W.rankedDesc;
+      rankedBtn.append(document.createTextNode(W.rankedBtn), rkSmall);
       rankedBtn.onclick = () => runAction(() => pvpClient.sendPvp({ type: 'queue_join' }));
 
       const fh = document.createElement('p');
@@ -987,14 +1027,17 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       const codeInput = document.createElement('input');
       codeInput.maxLength = 6;
       codeInput.placeholder = W.roomCodePh;
+      codeInput.setAttribute('aria-label', W.roomCodePh);
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
       joinBtn.textContent = W.joinRoom;
-      joinBtn.onclick = () => {
+      const doJoin = () => {
         const code = codeInput.value.trim().toUpperCase();
         if (code.length < 4) { errEl.textContent = W.pvpRoomErr; return; }
         runAction(() => pvpClient.sendPvp({ type: 'room_join', code }));
       };
+      joinBtn.onclick = doJoin;
+      codeInput.onkeydown = (e) => { if (e.key === 'Enter') doJoin(); };
       joinRow.append(codeInput, joinBtn);
 
       box.append(rankedBtn, fh, createBtn, joinRow, errEl);
@@ -1006,7 +1049,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       const hBox = document.createElement('div');
       box.append(hh, hBox);
       if (st.signedIn) {
+        const myHistSeq = ++histReqSeq;
         net.getMatchHistory(10).then(({ items }) => {
+          if (myHistSeq !== histReqSeq) return;
           hBox.replaceChildren();
           if (!items?.length) {
             const p = document.createElement('p');
@@ -1024,11 +1069,11 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
             const meP = it.players.find((p) => p.uid === myUid) ?? it.players[0];
             const opP = it.players.find((p) => p.uid !== myUid) ?? it.players[1];
             const left = document.createElement('span');
-            left.textContent = `${it.mode === 'ranked' ? '🏆 ' : ''}vs ${opP?.nickname || '?'}`;
+            left.textContent = `${it.mode === 'ranked' ? '🏆 ' : ''}${W.vsLabel} ${opP?.nickname || '?'}`;
             const right = document.createElement('span');
             right.className = won ? 'hist-win' : 'hist-loss';
             const delta = it.elo ? ` (${won ? '+' + it.elo.gain : '-' + it.elo.loss})` : '';
-            right.textContent = `${meP?.score ?? 0}:${opP?.score ?? 0} ${won ? 'W' : 'L'}${delta}`;
+            right.textContent = `${meP?.score ?? 0}:${opP?.score ?? 0} ${won ? W.winShort : W.lossShort}${delta}`;
             li.append(left, right);
             ul.append(li);
           }
@@ -1095,7 +1140,11 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       loading.textContent = '…';
       container.append(loading);
 
+      const myLbSeq = ++lbReqSeq;
+      container.setAttribute('aria-busy', 'true');
       net.getLeaderboard(rankMode, rankPeriod).then((data) => {
+        if (myLbSeq !== lbReqSeq) return;
+        container.removeAttribute('aria-busy');
         container.replaceChildren();
         if (!data.entries?.length) {
           const p = document.createElement('p');
@@ -1108,10 +1157,6 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         ol.className = 'rank-list';
         for (const e of data.entries) {
           const li = document.createElement('li');
-          if (e.uid) {
-            li.className = 'clickable';
-            li.onclick = () => showProfile(e.uid, () => showLeaderboard());
-          }
           const rk = document.createElement('span');
           rk.className = 'rk';
           rk.textContent = `#${e.rank}`;
@@ -1130,15 +1175,27 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           const sc = document.createElement('span');
           sc.className = 'sc';
           sc.textContent = rankMode === 'ranked'
-            ? `${e.mmr} (${e.wins}W ${e.losses}L)`
+            ? `${e.mmr} (${e.wins}${W.winShort} ${e.losses}${W.lossShort})`
             : rankMode === 'bat'
               ? W.score(e.score)
               : `${e.score} (${W.pitchesShort(e.pitches)})`;
-          li.append(rk, nm, sc);
+          if (e.uid) {
+            li.className = 'clickable';
+            const rowBtn = document.createElement('button');
+            rowBtn.type = 'button';
+            rowBtn.className = 'row-btn';
+            rowBtn.append(rk, nm, sc);
+            rowBtn.onclick = () => showProfile(e.uid, () => showLeaderboard());
+            li.append(rowBtn);
+          } else {
+            li.append(rk, nm, sc);
+          }
           ol.append(li);
         }
         container.append(ol);
       }).catch(() => {
+        if (myLbSeq !== lbReqSeq) return;
+        container.removeAttribute('aria-busy');
         container.replaceChildren();
         const p = document.createElement('p');
         p.className = 'panel-msg';
@@ -1206,7 +1263,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
 
       const nickLabel = document.createElement('label');
       nickLabel.textContent = W.nicknameLabel;
+      nickLabel.htmlFor = 'nick-input-edit';
       const nickInput = document.createElement('input');
+      nickInput.id = 'nick-input-edit';
       nickInput.maxLength = 16;
       nickInput.value = st.user?.nickname || '';
 
@@ -1257,9 +1316,16 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       delBtn.type = 'button';
       delBtn.className = 'danger';
       delBtn.textContent = W.deleteBtn;
+      let delArmed = false;
       delBtn.onclick = async () => {
         if (acctBusy) return;
-        if (!confirm(W.deleteConfirm)) return;
+        if (!delArmed) {
+          delArmed = true;
+          errEl.textContent = W.deletePromptInline;
+          setTimeout(() => { delArmed = false; }, 3500);
+          return;
+        }
+        delArmed = false;
         acctBusy = true;
         errEl.textContent = '';
         try {

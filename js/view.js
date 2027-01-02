@@ -5,14 +5,19 @@ import { CAMERAS, SPOTS, ground, project, sizeAt } from './field.js';
 import { W as WORDS } from './lang.js';
 import { PATH, place } from './rules.js';
 const PAPER = '#dbe7d2', WHITE = '#fff'; export const INK = '#16233f', RED = '#bf241b', BLUE = '#1f5bb5', OFF = '#f2c14b';
-const g = document.getElementById('field').getContext('2d'), mix = (a, b, u) => a + (b - a) * u, HOME = structuredClone(SPOTS[8]), PLATE = [1, 1.6];
+const g = document.getElementById('field').getContext('2d', { alpha: false }), mix = (a, b, u) => a + (b - a) * u, HOME = structuredClone(SPOTS[8]), PLATE = [1, 1.6];
 export const cam = CAMERAS.live = {}, inks = { field: INK, bat: RED, batStick: null }; let near, mound, wide, lines, seen, nearZone, moundZone, tall, pitcherCam = false, nightMode = false;
+let bgCanvas = null, bgCtx = null, bgKey = '';
 const particles = [];
 const curZone = () => (pitcherCam ? moundZone : nearZone);
 const curNear = () => (pitcherCam ? mound : near);
+const lineInk = () => (nightMode ? '#94a3b8' : INK);
+const haloInk = () => (nightMode ? '#0d1b2a' : PAPER);
 
-export function setPitcherCam(on) { pitcherCam = !!on; seen = ''; }
-export function setNightMode(on) { nightMode = !!on; }
+export function setPitcherCam(on) { pitcherCam = !!on; seen = ''; bgKey = ''; }
+export function setNightMode(on) { nightMode = !!on; bgKey = ''; }
+export function clearCelebration() { particles.length = 0; }
+export function hasCelebration() { return particles.length > 0; }
 export function spawnCelebration(kind = 'homer') {
   const W = cam.w || 1200, H = cam.h || 800;
   const colors = ['#f2c14b', '#bf241b', '#38bdf8', '#22c55e', '#f472b6', '#ffffff'];
@@ -54,7 +59,7 @@ export function size() {
   };
   nearZone = makeZone(near, 1);
   moundZone = makeZone(mound, 1.32);
-  seen = '';
+  seen = ''; bgKey = '';
 }
 /** 0: behind the plate (or pitcher mound when pitcherCam is active), 1: high up. */
 export const look = (u) => {
@@ -120,281 +125,34 @@ function drawSpectator(px, py, rad, color) {
   g.fill();
 }
 
-/** Draw outfield wall, foul poles, tiered bleachers, cheering crowd, and center-field scoreboard. */
-function stadium(info) {
-  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
-  const arcPts = (fromDeg, toDeg, dr, z, steps = 28) => Array.from({ length: steps + 1 }, (_, i) => {
-    const a = (fromDeg + (toDeg - fromDeg) * (i / steps)) * Math.PI / 180;
-    const r = FENCE_R(a) + dr;
-    return projUp(Math.sin(a) * r, Math.cos(a) * r, z);
-  });
-
-  // 1. Tiered bleachers backdrop (behind outfield fence)
-  const botArc = arcPts(-46, 46, 6, 0);
-  const topArc = arcPts(-46, 46, 86, 44);
-  g.beginPath();
-  botArc.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  for (let i = topArc.length - 1; i >= 0; i--) g.lineTo(topArc[i][0], topArc[i][1]);
-  g.closePath();
-  g.fillStyle = nightMode ? '#142338' : '#c8d8be';
-  g.fill();
-  g.strokeStyle = nightMode ? '#5b7aa1' : INK;
-  g.globalAlpha = 0.32;
-  g.lineWidth = 2;
-  g.stroke();
-
-  // Night Game stadium floodlight towers
-  if (nightMode) {
-    for (const deg of [-38, -18, 18, 38]) {
-      const a = deg * Math.PI / 180, r = FENCE_R(a) + 86;
-      const [x0, y0] = projUp(Math.sin(a) * r, Math.cos(a) * r, 44);
-      const [x1, y1, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 86);
-      g.globalAlpha = 0.8; g.strokeStyle = '#64748b'; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-      const gr = g.createRadialGradient(x1, y1, 2, x1, y1, Math.max(26, 36 * s));
-      gr.addColorStop(0, 'rgba(255,250,210,0.95)');
-      gr.addColorStop(0.35, 'rgba(255,244,180,0.35)');
-      gr.addColorStop(1, 'rgba(255,244,180,0)');
-      g.globalAlpha = 1; g.fillStyle = gr;
-      g.beginPath(); g.arc(x1, y1, Math.max(26, 36 * s), 0, Math.PI * 2); g.fill();
-    }
-  }
-
-  // Bleacher bench rows
-  for (let row = 0; row < 4; row++) {
-    const pts = arcPts(-45, 45, 16 + row * 19, 8 + row * 9, 24);
+/** Shared scoreboard renderer with localized labels & width fitting (no mid-word .slice clipping). */
+function drawScoreboard(sx, syBase, bw, bh, info, t, calm, { withPosts = false, postScale = 1, radius = 8, minSmall = 8, minScore = 11, minTicker = 7.5 } = {}) {
+  const topY = syBase - bh;
+  if (withPosts) {
+    g.globalAlpha = 0.9; g.strokeStyle = lineInk(); g.lineWidth = Math.max(3, 4.5 * postScale);
     g.beginPath();
-    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.strokeStyle = INK;
-    g.globalAlpha = 0.22;
-    g.lineWidth = 1.8;
+    g.moveTo(sx - bw * 0.3, syBase + 16 * postScale); g.lineTo(sx - bw * 0.3, syBase);
+    g.moveTo(sx + bw * 0.3, syBase + 16 * postScale); g.lineTo(sx + bw * 0.3, syBase);
     g.stroke();
   }
-
-  // 2. Outfield wall (classic ballpark green strip)
-  const wallBot = arcPts(-45, 45, 0, 0, 28);
-  const wallTop = arcPts(-45, 45, 0, 10, 28);
-  g.beginPath();
-  wallBot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  for (let i = wallTop.length - 1; i >= 0; i--) g.lineTo(wallTop[i][0], wallTop[i][1]);
-  g.closePath();
-  g.globalAlpha = 0.82;
-  g.fillStyle = '#2d5a43';
-  g.fill();
-  g.globalAlpha = 0.7;
-  g.strokeStyle = OFF;
-  g.lineWidth = 2.4;
-  g.beginPath();
-  wallTop.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.stroke();
-
-  // Foul poles at -45 and +45 deg
-  g.globalAlpha = 0.9;
-  g.strokeStyle = OFF;
-  g.lineWidth = 3.2;
-  for (const deg of [-45, 45]) {
-    const a = deg * Math.PI / 180, r = FENCE_R(a);
-    const [x0, y0] = projUp(Math.sin(a) * r, Math.cos(a) * r, 0);
-    const [x1, y1] = projUp(Math.sin(a) * r, Math.cos(a) * r, 58);
-    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-  }
-
-  // 3. Minimalist cheering spectators in the bleachers
-  const t = info?.time ?? 0;
-  const cheer = info?.cheer ?? 0;
-  const calm = info?.calm ?? false;
-  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
-  g.globalAlpha = 0.62;
-  for (const c of CROWD) {
-    const a = c.deg * Math.PI / 180;
-    const r = FENCE_R(a) + 20 + c.row * 22;
-    const hop = calm ? 0 : cheer > 0
-      ? Math.abs(Math.sin(t * 11 + c.phase)) * (3 + 6 * cheer)
-      : Math.sin(t * 1.6 + c.phase) * 0.5;
-    const [px, py, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 11 + c.row * 10 + hop);
-    const rad = Math.max(2, Math.min(6.5, 2.5 * s * c.size));
-    drawSpectator(px, py, rad, palette[c.tone]);
-  }
-
-  // 4. Classic Center-Field Scoreboard (전광판)
-  const [sx, syBase, s] = projUp(0, 412, 16);
-  const bw = Math.max(124, 152 * s), bh = Math.max(66, 80 * s);
-  const left = sx - bw / 2, top = syBase - bh;
-
-  // Support posts
-  g.globalAlpha = 0.9;
-  g.strokeStyle = INK;
-  g.lineWidth = Math.max(3, 4.5 * s);
-  g.beginPath();
-  g.moveTo(sx - bw * 0.3, syBase + 16 * s); g.lineTo(sx - bw * 0.3, syBase);
-  g.moveTo(sx + bw * 0.3, syBase + 16 * s); g.lineTo(sx + bw * 0.3, syBase);
-  g.stroke();
-
-  // Outer board body
-  g.globalAlpha = 0.96;
-  g.fillStyle = '#18352a';
-  g.beginPath();
-  g.roundRect(left, top, bw, bh, 8);
-  g.fill();
-  g.lineWidth = Math.max(3, 4 * s);
-  g.strokeStyle = INK;
-  g.stroke();
-
-  // Inner scoreboard header bar
-  const pad = bw * 0.06;
-  g.fillStyle = '#10241c';
-  g.beginPath();
-  g.roundRect(left + pad, top + pad, bw - pad * 2, bh - pad * 2, 5);
-  g.fill();
-
-  const fSmall = Math.max(8, bh * 0.17);
-  const fScore = Math.max(11, bh * 0.27);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-
-  // Top line: Inning & Score
-  const them = info?.them ?? 0, me = info?.me ?? 0;
-  const inn = info?.inning ?? 1, topHalf = info?.top ?? true;
-  const modeLabel = info?.pvp ? `${inn}${info?.pvpTop ? '▲' : '▼'}` : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
-  g.font = `800 ${fSmall}px "National Park", Jua, sans-serif`;
-  g.fillStyle = OFF;
-  g.fillText(modeLabel, sx - bw * 0.31, top + bh * 0.28);
-
-  g.font = `800 ${fScore}px "National Park", Jua, sans-serif`;
-  g.fillStyle = '#fff8dc';
-  const scoreTxt = info?.mode === 'bat' ? `${me}` : info?.mode === 'pitch' ? `${info.row ?? 0}/27` : `${them} : ${me}`;
-  g.fillText(scoreTxt, sx + bw * 0.1, top + bh * 0.28);
-
-  // Middle line: B-S-O indicator bulbs
-  const by = top + bh * 0.56;
-  const bulbR = Math.max(2.2, bh * 0.055);
-  const drawBulbs = (label, xStart, count, max, color) => {
-    g.font = `800 ${fSmall * 0.9}px "National Park", Jua, sans-serif`;
-    g.fillStyle = '#a8c3b4';
-    g.fillText(label, xStart, by);
-    for (let i = 0; i < max; i++) {
-      g.beginPath();
-      g.arc(xStart + bw * 0.065 + i * bulbR * 2.7, by, bulbR, 0, Math.PI * 2);
-      g.fillStyle = i < count ? color : '#25473a';
-      g.fill();
-    }
-  };
-  drawBulbs('B', left + bw * 0.14, info?.balls ?? 0, 3, OFF);
-  drawBulbs('S', left + bw * 0.48, info?.strikes ?? 0, 2, '#f08a3c');
-  drawBulbs('O', left + bw * 0.74, info?.outs ?? 0, 2, '#e04f44');
-
-  // Bottom ticker banner (flashes on big plays or active skills)
-  const banner = info?.banner || 'LAST LICKS PARK';
-  const flash = info?.banner && !calm && Math.sin(t * 14) > 0;
-  g.fillStyle = flash ? RED : '#0c1c15';
-  g.beginPath();
-  g.roundRect(left + pad * 1.4, top + bh * 0.71, bw - pad * 2.8, bh * 0.2, 3);
-  g.fill();
-  g.font = `800 ${Math.max(7.5, bh * 0.15)}px "National Park", Jua, sans-serif`;
-  g.fillStyle = flash ? WHITE : OFF;
-  g.fillText(banner.slice(0, 18), sx, top + bh * 0.815);
-  g.globalAlpha = 1;
-}
-
-/** Home-plate grandstand, backstop net, cheering crowd, and upper-deck scoreboard for Pitcher View (cam.reverse). */
-function homeGrandstand(info) {
-  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
-  const rowPts = (y, z, halfW = 135, steps = 20) => Array.from({ length: steps + 1 }, (_, i) => {
-    const x = -halfW + (2 * halfW * i) / steps;
-    const curveY = y - Math.abs(x) * 0.18;
-    return projUp(x, curveY, z);
-  });
-
-  // 1. Grandstand tiered backdrop behind home plate
-  const bot = rowPts(-36, 0), top = rowPts(-106, 56);
-  g.beginPath();
-  bot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  for (let i = top.length - 1; i >= 0; i--) g.lineTo(top[i][0], top[i][1]);
-  g.closePath();
-  g.fillStyle = nightMode ? '#142338' : '#c8d8be';
-  g.fill();
-  g.strokeStyle = nightMode ? '#5b7aa1' : INK; g.globalAlpha = 0.28; g.lineWidth = 2; g.stroke();
-
-  // Bench rows
-  for (let r = 0; r < 5; r++) {
-    const pts = rowPts(-44 - r * 14, 10 + r * 10);
-    g.beginPath();
-    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.strokeStyle = INK; g.globalAlpha = 0.2; g.lineWidth = 1.8; g.stroke();
-  }
-
-  // 2. Dark-green backstop wall behind catcher
-  const wallBot = rowPts(-34, 0, 120), wallTop = rowPts(-34, 9, 120);
-  g.beginPath();
-  wallBot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  for (let i = wallTop.length - 1; i >= 0; i--) g.lineTo(wallTop[i][0], wallTop[i][1]);
-  g.closePath();
-  g.globalAlpha = 0.86; g.fillStyle = '#2d5a43'; g.fill();
-  g.globalAlpha = 0.72; g.strokeStyle = OFF; g.lineWidth = 2.4;
-  g.beginPath(); wallTop.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
-
-  // 3. Minimalist cheering grandstand spectators (small, airy silhouettes)
-  const t = info?.time ?? 0, cheer = info?.cheer ?? 0, calm = info?.calm ?? false;
-  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
-  // Subtle stadium aisle dividers
-  g.globalAlpha = 0.16; g.strokeStyle = INK; g.lineWidth = 2;
-  for (const ax of [-75, -35, 35, 75]) {
-    const [x0, y0] = projUp(ax, -36 - Math.abs(ax) * 0.18, 0);
-    const [x1, y1] = projUp(ax, -106 - Math.abs(ax) * 0.18, 56);
-    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-  }
-  g.globalAlpha = 0.62;
-  for (const c of CROWD) {
-    const x = (c.deg / 44) * 115;
-    if (Math.abs(x) < 28) continue; // keep center behind strike zone & scoreboard super clean
-    const y = -46 - c.row * 18 - Math.abs(x) * 0.16;
-    const hop = calm ? 0 : cheer > 0
-      ? Math.abs(Math.sin(t * 11 + c.phase)) * (2.5 + 5 * cheer)
-      : Math.sin(t * 1.6 + c.phase) * 0.4;
-    const [px, py, s] = projUp(x, y, 12 + c.row * 13 + hop);
-    const rad = Math.max(2.5, Math.min(7.5, 1.45 * s * c.size));
-    drawSpectator(px, py, rad, palette[c.tone]);
-  }
-  // Cute fluttering ballpark pennants along the top rail
-  g.globalAlpha = 0.78;
-  for (const [idx, fx] of [-92, -62, 62, 92].entries()) {
-    const [px, py, s] = projUp(fx, -106 - Math.abs(fx) * 0.18, 56);
-    const h = Math.max(12, 5.5 * s), wave = calm ? 0 : Math.sin(t * 4 + idx) * 2.5;
-    g.strokeStyle = INK; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(px, py); g.lineTo(px, py - h); g.stroke();
-    g.fillStyle = idx % 2 === 0 ? RED : OFF;
-    g.beginPath(); g.moveTo(px, py - h); g.lineTo(px + h * 0.75, py - h * 0.75 + wave); g.lineTo(px, py - h * 0.5); g.closePath(); g.fill();
-  }
-
-  // 4. Backstop protective net (subtle vertical wires behind home plate)
-  g.globalAlpha = 0.14; g.strokeStyle = INK; g.lineWidth = 1.2;
-  for (let x = -48; x <= 48; x += 8) {
-    const [x0, y0] = projUp(x, -34, 9), [x1, y1] = projUp(x, -34, 34);
-    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-  }
-
-  // 5. Upper-deck Grandstand Scoreboard (본부석 전광판)
-  const [sx, syBase, s] = projUp(0, -104, 34);
-  const bw = Math.max(176, 62 * s), bh = Math.max(82, 30 * s);
-  const left = sx - bw / 2, topY = syBase - bh;
   g.globalAlpha = 0.96; g.fillStyle = '#18352a';
-  g.beginPath(); g.roundRect(left, topY, bw, bh, 9); g.fill();
-  g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
-  const pad = bw * 0.05;
+  g.beginPath(); g.roundRect(sx - bw / 2, topY, bw, bh, radius); g.fill();
+  g.lineWidth = Math.max(3, 4 * postScale); g.strokeStyle = lineInk(); g.stroke();
+  const pad = bw * (withPosts ? 0.06 : 0.05);
   g.fillStyle = '#10241c';
-  g.beginPath(); g.roundRect(left + pad, topY + pad, bw - pad * 2, bh - pad * 2, 5); g.fill();
+  g.beginPath(); g.roundRect(sx - bw / 2 + pad, topY + pad, bw - pad * 2, bh - pad * 2, 5); g.fill();
 
-  const fSmall = Math.max(10, bh * 0.17), fScore = Math.max(14, bh * 0.28);
+  const fSmall = Math.max(minSmall, bh * 0.17), fScore = Math.max(minScore, bh * (withPosts ? 0.27 : 0.28));
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const them = info?.them ?? 0, me = info?.me ?? 0, inn = info?.inning ?? 1, topHalf = info?.top ?? true;
-  const modeLabel = info?.pvp ? `${inn}${info?.pvpTop ? '▲' : '▼'}` : info?.mode === 'bat' ? 'BAT' : info?.mode === 'pitch' ? 'PIT' : `${inn}${topHalf ? '▲' : '▼'}`;
+  const modeLabel = info?.pvp ? `${inn}${info?.pvpTop ? '▲' : '▼'}` : info?.mode === 'bat' ? (WORDS.boardBat || 'BAT') : info?.mode === 'pitch' ? (WORDS.boardPit || 'PIT') : `${inn}${topHalf ? '▲' : '▼'}`;
   g.font = `800 ${fSmall}px "National Park", Jua, sans-serif`; g.fillStyle = OFF;
   g.fillText(modeLabel, sx - bw * 0.31, topY + bh * 0.28);
   g.font = `800 ${fScore}px "National Park", Jua, sans-serif`; g.fillStyle = '#fff8dc';
   const scoreTxt = info?.mode === 'bat' ? `${me}` : info?.mode === 'pitch' ? `${info.row ?? 0}/27` : `${them} : ${me}`;
   g.fillText(scoreTxt, sx + bw * 0.1, topY + bh * 0.28);
 
-  const by = topY + bh * 0.56, bulbR = Math.max(3, bh * 0.055);
+  const by = topY + bh * 0.56, bulbR = Math.max(withPosts ? 2.2 : 3, bh * 0.055), left = sx - bw / 2;
   const drawBulbs = (label, xStart, count, max, color) => {
     g.font = `800 ${fSmall * 0.9}px "National Park", Jua, sans-serif`; g.fillStyle = '#a8c3b4'; g.fillText(label, xStart, by);
     for (let i = 0; i < max; i++) {
@@ -406,14 +164,159 @@ function homeGrandstand(info) {
   drawBulbs('S', left + bw * 0.48, info?.strikes ?? 0, 2, '#f08a3c');
   drawBulbs('O', left + bw * 0.74, info?.outs ?? 0, 2, '#e04f44');
 
-  const banner = info?.banner || 'LAST LICKS PARK';
+  const banner = info?.banner || WORDS.parkName || 'LAST LICKS PARK';
   const flash = info?.banner && !calm && Math.sin(t * 14) > 0;
   g.fillStyle = flash ? RED : '#0c1c15';
   g.beginPath(); g.roundRect(left + pad * 1.4, topY + bh * 0.71, bw - pad * 2.8, bh * 0.2, 3); g.fill();
-  g.font = `800 ${Math.max(9, bh * 0.15)}px "National Park", Jua, sans-serif`;
+  g.font = `800 ${Math.max(minTicker, bh * 0.15)}px "National Park", Jua, sans-serif`;
   g.fillStyle = flash ? WHITE : OFF;
-  g.fillText(banner.slice(0, 18), sx, topY + bh * 0.815);
+  g.fillText(banner, sx, topY + bh * 0.815, bw - pad * 3.6);
   g.globalAlpha = 1;
+}
+
+/** Pre-render static sky, bleachers, walls, floodlights, net & ground lines into an offscreen canvas. */
+function ensureStaticBg(k) {
+  const cw = g.canvas.width, ch = g.canvas.height;
+  const key = `${cw}|${ch}|${cam.w.toFixed(1)}|${cam.h.toFixed(1)}|${cam.pitch.toFixed(2)}|${cam.back.toFixed(1)}|${cam.up.toFixed(1)}|${cam.zoom.toFixed(1)}|${cam.cx.toFixed(1)}|${cam.cy.toFixed(1)}|${nightMode ? 1 : 0}|${cam.reverse ? 1 : 0}`;
+  if (bgCanvas && bgKey === key) return;
+  if (!bgCanvas) {
+    bgCanvas = document.createElement('canvas');
+    bgCtx = bgCanvas.getContext('2d', { alpha: false });
+  }
+  bgCanvas.width = cw; bgCanvas.height = ch;
+  bgKey = key;
+  const c = bgCtx;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (nightMode) {
+    const bg = c.createLinearGradient(0, 0, 0, ch);
+    bg.addColorStop(0, '#0d1b2a'); bg.addColorStop(0.45, '#172a3a'); bg.addColorStop(1, '#1e3a2f');
+    c.fillStyle = bg;
+  } else {
+    c.fillStyle = PAPER;
+  }
+  c.fillRect(0, 0, cw, ch);
+  c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = c.lineJoin = 'round';
+  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
+  const sInk = lineInk();
+
+  if (cam.reverse) {
+    const rowPts = (y, z, halfW = 135, steps = 20) => Array.from({ length: steps + 1 }, (_, i) => {
+      const x = -halfW + (2 * halfW * i) / steps;
+      return projUp(x, y - Math.abs(x) * 0.18, z);
+    });
+    const bot = rowPts(-36, 0), top = rowPts(-106, 56);
+    c.beginPath(); bot.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    for (let i = top.length - 1; i >= 0; i--) c.lineTo(top[i][0], top[i][1]);
+    c.closePath(); c.fillStyle = nightMode ? '#142338' : '#c8d8be'; c.fill();
+    c.strokeStyle = nightMode ? '#5b7aa1' : INK; c.globalAlpha = 0.28; c.lineWidth = 2; c.stroke();
+    for (let r = 0; r < 5; r++) {
+      const pts = rowPts(-44 - r * 14, 10 + r * 10);
+      c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.strokeStyle = sInk; c.globalAlpha = nightMode ? 0.28 : 0.2; c.lineWidth = 1.8; c.stroke();
+    }
+    const wallBot = rowPts(-34, 0, 120), wallTop = rowPts(-34, 9, 120);
+    c.beginPath(); wallBot.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    for (let i = wallTop.length - 1; i >= 0; i--) c.lineTo(wallTop[i][0], wallTop[i][1]);
+    c.closePath(); c.globalAlpha = 0.86; c.fillStyle = '#2d5a43'; c.fill();
+    c.globalAlpha = 0.72; c.strokeStyle = OFF; c.lineWidth = 2.4;
+    c.beginPath(); wallTop.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+    c.globalAlpha = nightMode ? 0.26 : 0.16; c.strokeStyle = sInk; c.lineWidth = 2;
+    for (const ax of [-75, -35, 35, 75]) {
+      const [x0, y0] = projUp(ax, -36 - Math.abs(ax) * 0.18, 0), [x1, y1] = projUp(ax, -106 - Math.abs(ax) * 0.18, 56);
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    }
+    c.globalAlpha = nightMode ? 0.22 : 0.14; c.strokeStyle = sInk; c.lineWidth = 1.2;
+    for (let x = -48; x <= 48; x += 8) {
+      const [x0, y0] = projUp(x, -34, 9), [x1, y1] = projUp(x, -34, 34);
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    }
+  } else {
+    const arcPts = (fromDeg, toDeg, dr, z, steps = 28) => Array.from({ length: steps + 1 }, (_, i) => {
+      const a = (fromDeg + (toDeg - fromDeg) * (i / steps)) * Math.PI / 180;
+      const r = FENCE_R(a) + dr;
+      return projUp(Math.sin(a) * r, Math.cos(a) * r, z);
+    });
+    const botArc = arcPts(-46, 46, 6, 0), topArc = arcPts(-46, 46, 86, 44);
+    c.beginPath(); botArc.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    for (let i = topArc.length - 1; i >= 0; i--) c.lineTo(topArc[i][0], topArc[i][1]);
+    c.closePath(); c.fillStyle = nightMode ? '#142338' : '#c8d8be'; c.fill();
+    c.strokeStyle = nightMode ? '#5b7aa1' : INK; c.globalAlpha = 0.32; c.lineWidth = 2; c.stroke();
+    if (nightMode) {
+      for (const deg of [-38, -18, 18, 38]) {
+        const a = deg * Math.PI / 180, r = FENCE_R(a) + 86;
+        const [x0, y0] = projUp(Math.sin(a) * r, Math.cos(a) * r, 44);
+        const [x1, y1, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 86);
+        c.globalAlpha = 0.8; c.strokeStyle = '#64748b'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+        const gr = c.createRadialGradient(x1, y1, 2, x1, y1, Math.max(26, 36 * s));
+        gr.addColorStop(0, 'rgba(255,250,210,0.95)'); gr.addColorStop(0.35, 'rgba(255,244,180,0.35)'); gr.addColorStop(1, 'rgba(255,244,180,0)');
+        c.globalAlpha = 1; c.fillStyle = gr;
+        c.beginPath(); c.arc(x1, y1, Math.max(26, 36 * s), 0, Math.PI * 2); c.fill();
+      }
+    }
+    for (let row = 0; row < 4; row++) {
+      const pts = arcPts(-45, 45, 16 + row * 19, 8 + row * 9, 24);
+      c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.strokeStyle = sInk; c.globalAlpha = nightMode ? 0.28 : 0.22; c.lineWidth = 1.8; c.stroke();
+    }
+    const wallBot = arcPts(-45, 45, 0, 0, 28), wallTop = arcPts(-45, 45, 0, 10, 28);
+    c.beginPath(); wallBot.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    for (let i = wallTop.length - 1; i >= 0; i--) c.lineTo(wallTop[i][0], wallTop[i][1]);
+    c.closePath(); c.globalAlpha = 0.82; c.fillStyle = '#2d5a43'; c.fill();
+    c.globalAlpha = 0.7; c.strokeStyle = OFF; c.lineWidth = 2.4;
+    c.beginPath(); wallTop.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+    c.globalAlpha = 0.9; c.strokeStyle = OFF; c.lineWidth = 3.2;
+    for (const deg of [-45, 45]) {
+      const a = deg * Math.PI / 180, r = FENCE_R(a);
+      const [x0, y0] = projUp(Math.sin(a) * r, Math.cos(a) * r, 0), [x1, y1] = projUp(Math.sin(a) * r, Math.cos(a) * r, 58);
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    }
+  }
+  c.globalAlpha = nightMode ? .55 : .4; c.strokeStyle = nightMode ? '#d8f3dc' : INK; c.lineWidth = 2.5; c.stroke(lines[0]);
+  c.globalAlpha = 1; c.fillStyle = WHITE; c.fill(lines[1]); c.stroke(lines[1]);
+}
+
+/** Draw animated cheering crowd & center-field scoreboard (static backdrop comes from offscreen bgCanvas). */
+function stadium(info) {
+  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
+  const t = info?.time ?? 0, cheer = info?.cheer ?? 0, calm = info?.calm ?? false;
+  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
+  g.globalAlpha = 0.62;
+  for (const c of CROWD) {
+    const a = c.deg * Math.PI / 180, r = FENCE_R(a) + 20 + c.row * 22;
+    const hop = calm ? 0 : cheer > 0 ? Math.abs(Math.sin(t * 11 + c.phase)) * (3 + 6 * cheer) : Math.sin(t * 1.6 + c.phase) * 0.5;
+    const [px, py, s] = projUp(Math.sin(a) * r, Math.cos(a) * r, 11 + c.row * 10 + hop);
+    drawSpectator(px, py, Math.max(2, Math.min(6.5, 2.5 * s * c.size)), palette[c.tone]);
+  }
+  const [sx, syBase, s] = projUp(0, 412, 16);
+  drawScoreboard(sx, syBase, Math.max(124, 152 * s), Math.max(66, 80 * s), info, t, calm, { withPosts: true, postScale: s, radius: 8, minSmall: 8, minScore: 11, minTicker: 7.5 });
+}
+
+/** Animated crowd, pennants & upper-deck scoreboard for Pitcher View (static backdrop comes from offscreen bgCanvas). */
+function homeGrandstand(info) {
+  const projUp = (x, y, z) => { const [px, py, s] = project(cam, [x, y]); return [px, py - z * s, s]; };
+  const t = info?.time ?? 0, cheer = info?.cheer ?? 0, calm = info?.calm ?? false;
+  const palette = ['#5c768d', '#b85d52', '#d4a84f', '#6b8e72', '#f3f5ef'];
+  g.globalAlpha = 0.62;
+  for (const c of CROWD) {
+    const x = (c.deg / 44) * 115;
+    if (Math.abs(x) < 28) continue;
+    const y = -46 - c.row * 18 - Math.abs(x) * 0.16;
+    const hop = calm ? 0 : cheer > 0 ? Math.abs(Math.sin(t * 11 + c.phase)) * (2.5 + 5 * cheer) : Math.sin(t * 1.6 + c.phase) * 0.4;
+    const [px, py, s] = projUp(x, y, 12 + c.row * 13 + hop);
+    drawSpectator(px, py, Math.max(2.5, Math.min(7.5, 1.45 * s * c.size)), palette[c.tone]);
+  }
+  g.globalAlpha = 0.78;
+  for (const [idx, fx] of [-92, -62, 62, 92].entries()) {
+    const [px, py, s] = projUp(fx, -106 - Math.abs(fx) * 0.18, 56);
+    const h = Math.max(12, 5.5 * s), wave = calm ? 0 : Math.sin(t * 4 + idx) * 2.5;
+    g.strokeStyle = lineInk(); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px, py - h); g.stroke();
+    g.fillStyle = idx % 2 === 0 ? RED : OFF;
+    g.beginPath(); g.moveTo(px, py - h); g.lineTo(px + h * 0.75, py - h * 0.75 + wave); g.lineTo(px, py - h * 0.5); g.closePath(); g.fill();
+  }
+  const [sx, syBase, s] = projUp(0, -104, 34);
+  drawScoreboard(sx, syBase, Math.max(176, 62 * s), Math.max(82, 30 * s), info, t, calm, { withPosts: false, postScale: 1, radius: 9, minSmall: 10, minScore: 14, minTicker: 9 });
 }
 
 /** What lies under the players and the ball: the zone, the way of the bat over it, darker where it hits best, and a ring where the pitch is meant to go or went. The ring of a ball is yellow. Bat and ball meet if way and ring touch. */
@@ -457,7 +360,7 @@ function board({ alpha, bat, ball, hides, batScale = 1, activeSkill = null }) {
   }
   g.globalAlpha = 1;
 }
-function say(text, x, y, px, ink, side = 'center') { g.font = `800 ${px}px "National Park", Jua, sans-serif`; g.textAlign = side; g.textBaseline = 'middle'; g.lineWidth = px * .3; g.strokeStyle = PAPER; g.strokeText(text, x, y); g.fillStyle = ink; g.fillText(text, x, y); }
+function say(text, x, y, px, ink, side = 'center') { g.font = `800 ${px}px "National Park", Jua, sans-serif`; g.textAlign = side; g.textBaseline = 'middle'; g.lineWidth = px * .3; g.strokeStyle = haloInk(); g.strokeText(text, x, y); g.fillStyle = ink; g.fillText(text, x, y); }
 /** The gauge: green where a pitch goes where it should, yellow where it misses the zone, red where it hangs in the middle. t: s the button is down; row: 1, 0 or -1, the height of the cell; left: the strength of the pitcher. */
 function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind = null }) {
   const { x, y, w, h, b } = curZone();
@@ -478,7 +381,7 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
     if (activeSkill === 'magic') line(0, FULL, 42, 'rgba(139,92,246,0.45)');
     if (activeSkill === 'fireball') line(0, FULL, 42, 'rgba(239,68,68,0.5)');
     if (activeSkill === 'reliever') line(0, FULL, 42, 'rgba(74,222,128,0.45)');
-    line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt';
+    line(0, FULL, 34, haloInk()); line(0, FULL, 24, lineInk()); g.lineCap = 'butt';
     line(TAP, TAP + (slipAt - TAP) * 0.55, 16, '#6fae62');
     line(TAP + (slipAt - TAP) * 0.55, slipAt, 16, '#f29f05');
     if (!noSlip) line(slipAt, FULL, 16, '#e04f44');
@@ -499,7 +402,7 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
   if (activeSkill === 'magic') line(0, FULL, 42, 'rgba(139,92,246,0.45)');
   if (activeSkill === 'fireball') line(0, FULL, 42, 'rgba(239,68,68,0.5)');
   if (activeSkill === 'reliever') line(0, FULL, 42, 'rgba(74,222,128,0.45)');
-  line(0, FULL, 34, PAPER); line(0, FULL, 24, INK); g.lineCap = 'butt'; line(TAP, Math.min(FULL, last), 16, OFF); if (last < FULL) line(last, FULL, 16, '#e0736a');
+  line(0, FULL, 34, haloInk()); line(0, FULL, 24, lineInk()); g.lineCap = 'butt'; line(TAP, Math.min(FULL, last), 16, OFF); if (last < FULL) line(last, FULL, 16, '#e0736a');
   for (const m of MARKS) line(Math.max(TAP, m - gr), Math.min(FULL, m + gr), 16, activeSkill === 'steel' ? '#38bdf8' : '#6fae62'); g.lineCap = 'round'; if (t) line(0, Math.min(FULL, t), 7, INK);
   MARKS.forEach((m, i) => { const [a, c] = at(m); say(WORDS.kinds[CHOICE[row][i]], a + (flat ? 0 : .8 * px), c - (flat ? 1.05 * px : 0), px, INK, flat ? 'center' : 'left'); });
   const [a, c] = at(flat ? (Math.min(FULL, last) + FULL) / 2 : FULL); say(WORDS.hangs, a, c + (flat ? 1.05 : -1) * px, px * .85, RED);
@@ -507,27 +410,25 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
 
 /** strokes: Scene.frame(). plate: { alpha, bat, hides, ball, gauge }, or null while nobody pitches. */
 export function draw(strokes, shake, plate, stadiumInfo = null) {
-  const k = g.canvas.width / cam.w, key = Object.values(cam).join();
+  const k = g.canvas.width / cam.w;
+  const key = `${cam.w.toFixed(1)}|${cam.h.toFixed(1)}|${cam.pitch.toFixed(2)}|${cam.back.toFixed(1)}|${cam.up.toFixed(1)}|${cam.zoom.toFixed(1)}|${cam.cx.toFixed(1)}|${cam.cy.toFixed(1)}|${cam.reverse ? 1 : 0}`;
   if (key !== seen) { const f = ground(cam); lines = [new Path2D(f.thin), new Path2D(f.bags)]; seen = key; }
+  ensureStaticBg(k);
+  const shX = Math.sin(shake * 60) * shake * 40 * k, shY = Math.cos(shake * 47) * shake * 30 * k;
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (nightMode) {
-    const bg = g.createLinearGradient(0, 0, 0, g.canvas.height);
-    bg.addColorStop(0, '#0d1b2a');
-    bg.addColorStop(0.45, '#172a3a');
-    bg.addColorStop(1, '#1e3a2f');
-    g.fillStyle = bg;
-  } else {
-    g.fillStyle = PAPER;
+  if (shX || shY) {
+    g.fillStyle = nightMode ? '#0d1b2a' : PAPER;
+    g.fillRect(0, 0, g.canvas.width, g.canvas.height);
   }
-  g.fillRect(0, 0, g.canvas.width, g.canvas.height);
-  g.setTransform(k, 0, 0, k, Math.sin(shake * 60) * shake * 40 * k, Math.cos(shake * 47) * shake * 30 * k); g.lineCap = g.lineJoin = 'round';
+  g.drawImage(bgCanvas, shX, shY);
+  g.setTransform(k, 0, 0, k, shX, shY); g.lineCap = g.lineJoin = 'round';
   if (cam.reverse) homeGrandstand(stadiumInfo); else stadium(stadiumInfo);
-  g.globalAlpha = nightMode ? .55 : .4; g.strokeStyle = nightMode ? '#d8f3dc' : INK; g.lineWidth = 2.5; g.stroke(lines[0]); g.globalAlpha = 1; g.fillStyle = WHITE; g.fill(lines[1]); g.stroke(lines[1]);
   if (plate) board(plate);
+  const pHalo = haloInk();
   for (const s of strokes) {
     if (!s.opacity) continue;
     const p = new Path2D(s.d), ball = s.id === 'ball'; g.globalAlpha = s.opacity; g.setLineDash(s.id.startsWith('trail') ? [1, 11] : []);
-    if (s.body || ball) { g.strokeStyle = ball ? INK : PAPER; g.lineWidth = s.width + (ball ? 7 : 9); g.stroke(p); }
+    if (s.body || ball) { g.strokeStyle = ball ? INK : pHalo; g.lineWidth = s.width + (ball ? 7 : 9); g.stroke(p); }
     g.strokeStyle = s.tint || colour(s.id); g.lineWidth = s.width; g.stroke(p);
   }
   // Render fireworks & walk-off confetti particles
@@ -560,7 +461,7 @@ export function draw(strokes, shake, plate, stadiumInfo = null) {
     const bx = px - bw / 2, by = py - bodyH * 1.18 - bh;
     const pct = Math.max(0, Math.min(1, stadiumInfo.pitcherLeft));
     const barColor = pct < 0.3 ? RED : pct < 0.6 ? OFF : inks.field;
-    g.fillStyle = PAPER;
+    g.fillStyle = haloInk();
     g.beginPath(); g.roundRect(bx - 4, by - 4, bw + 8, bh + 8, bh); g.fill();
     g.fillStyle = WHITE;
     g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
@@ -568,7 +469,7 @@ export function draw(strokes, shake, plate, stadiumInfo = null) {
       g.fillStyle = barColor;
       g.beginPath(); g.roundRect(bx, by, bw * pct, bh, bh / 2); g.fill();
     }
-    g.strokeStyle = INK; g.lineWidth = 3;
+    g.strokeStyle = lineInk(); g.lineWidth = 3;
     g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.stroke();
   }
   if (plate?.gauge) gauge(plate.gauge);

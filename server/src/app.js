@@ -53,14 +53,14 @@ function resolveCorsOrigin(req, corsOrigin) {
   return list[0] || '*';
 }
 
-function sendJson(res, status, data, originHeader) {
+function sendJson(res, status, data, originHeader, cacheControl = 'no-store') {
   const body = JSON.stringify(data);
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': originHeader,
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-    'Cache-Control': 'no-store',
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
   };
   if (originHeader !== '*') headers.Vary = 'Origin';
@@ -94,9 +94,25 @@ function bearerToken(req) {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
 }
 
-export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null }) {
+export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null, issueWsTicket = null }) {
   const rateLimit = createRateLimiter();
-  return async function handle(req, res) {
+  const lbCache = new Map(); // key -> { exp, data }
+  const profileCache = new Map(); // uid -> { exp, data }
+  const cacheGet = (map, key) => {
+    const hit = map.get(key);
+    if (!hit) return null;
+    if (Date.now() >= hit.exp) { map.delete(key); return null; }
+    return hit.data;
+  };
+  const cacheSet = (map, key, data, ttlMs) => {
+    if (map.size > 300) {
+      const now = Date.now();
+      for (const [k, v] of map.entries()) if (now >= v.exp) map.delete(k);
+    }
+    map.set(key, { exp: Date.now() + ttlMs, data });
+  };
+  const invalidateLeaderboardCache = () => lbCache.clear();
+  const handle = async function handle(req, res) {
     const originHeader = resolveCorsOrigin(req, corsOrigin);
     const ip = clientIp(req);
     let url;
@@ -181,14 +197,20 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
           else return sendJson(res, 400, { error: 'invalid_period' }, originHeader);
         }
         const limit = Math.min(100, Math.max(1, Math.floor(Number(searchParams.get('limit')) || 50)));
-        const entries = await store.getLeaderboard({ mode, period, limit });
-        return sendJson(res, 200, {
-          mode,
-          period: periodLabel,
-          periodKey: period,
-          rulesVersion: RULES_VERSION,
-          entries,
-        }, originHeader);
+        const cacheKey = `${mode}:${period}:${limit}`;
+        let payload = cacheGet(lbCache, cacheKey);
+        if (!payload) {
+          const entries = await store.getLeaderboard({ mode, period, limit });
+          payload = {
+            mode,
+            period: periodLabel,
+            periodKey: period,
+            rulesVersion: RULES_VERSION,
+            entries,
+          };
+          cacheSet(lbCache, cacheKey, payload, 15_000);
+        }
+        return sendJson(res, 200, payload, originHeader, 'public, max-age=30, s-maxage=60');
       }
 
       // -------------------------------------------------------------- Public Player Profile
@@ -202,35 +224,40 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
         if (!targetUid || !UID_RE.test(targetUid) || /^__.*__$/.test(targetUid)) {
           return sendJson(res, 400, { error: 'invalid_uid' }, originHeader);
         }
-        const target = await store.getUser(targetUid);
-        if (!target) return sendJson(res, 404, { error: 'not_found' }, originHeader);
-        const rec = target.records || {};
-        const curSeason = seasonKey();
-        const rk = rec.ranked?.season === curSeason ? rec.ranked : { mmr: START_MMR, wins: 0, losses: 0, season: curSeason };
-        const history = await store.getMatchHistory(targetUid, 5).catch(() => []);
-        return sendJson(res, 200, {
-          profile: {
-            uid: target.uid,
-            nickname: target.nickname,
-            title: rec.title || 'rookie',
-            mmr: rk.mmr,
-            tier: tierFor(rk.mmr).id,
-            rankedWins: rk.wins,
-            rankedLosses: rk.losses,
-            games: rec.games ?? 0,
-            wins: rec.wins ?? 0,
-            losses: rec.losses ?? 0,
-            avg: battingAvg(rec),
-            homers: rec.homers ?? 0,
-            strikeouts: rec.strikeouts ?? 0,
-            walks: rec.walks ?? 0,
-            batBest: rec.batBest ?? 0,
-            pitchBest: rec.pitchBest ?? 0,
-            beatenCount: rec.beaten?.length ?? 0,
-            loadout: rec.loadout ?? { bat: 'hawk', pitch: 'steel' },
-            history,
-          },
-        }, originHeader);
+        let profPayload = cacheGet(profileCache, targetUid);
+        if (!profPayload) {
+          const target = await store.getUser(targetUid);
+          if (!target) return sendJson(res, 404, { error: 'not_found' }, originHeader);
+          const rec = target.records || {};
+          const curSeason = seasonKey();
+          const rk = rec.ranked?.season === curSeason ? rec.ranked : { mmr: START_MMR, wins: 0, losses: 0, season: curSeason };
+          const history = await store.getMatchHistory(targetUid, 5).catch(() => []);
+          profPayload = {
+            profile: {
+              uid: target.uid,
+              nickname: target.nickname,
+              title: rec.title || 'rookie',
+              mmr: rk.mmr,
+              tier: tierFor(rk.mmr).id,
+              rankedWins: rk.wins,
+              rankedLosses: rk.losses,
+              games: rec.games ?? 0,
+              wins: rec.wins ?? 0,
+              losses: rec.losses ?? 0,
+              avg: battingAvg(rec),
+              homers: rec.homers ?? 0,
+              strikeouts: rec.strikeouts ?? 0,
+              walks: rec.walks ?? 0,
+              batBest: rec.batBest ?? 0,
+              pitchBest: rec.pitchBest ?? 0,
+              beatenCount: rec.beaten?.length ?? 0,
+              loadout: rec.loadout ?? { bat: 'hawk', pitch: 'steel' },
+              history,
+            },
+          };
+          cacheSet(profileCache, targetUid, profPayload, 15_000);
+        }
+        return sendJson(res, 200, profPayload, originHeader, 'public, max-age=15, s-maxage=30');
       }
 
       // -------------------------------------------------------------- Authenticated Routes
@@ -238,6 +265,17 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
       const identity = await auth.verifyToken(bearerToken(req), { checkRevoked });
       if (!identity) {
         return sendJson(res, 401, { error: 'unauthorized' }, originHeader);
+      }
+
+      if (method === 'POST' && pathname === '/api/ws-ticket') {
+        if (!rateLimit(`wst:${identity.uid}`, 30, 60_000)) {
+          return sendJson(res, 429, { error: 'rate_limited' }, originHeader);
+        }
+        if (typeof issueWsTicket !== 'function') {
+          return sendJson(res, 404, { error: 'not_found' }, originHeader);
+        }
+        const issued = issueWsTicket(identity);
+        return sendJson(res, 200, issued, originHeader);
       }
 
       if (method === 'GET' && pathname === '/api/me') {
@@ -262,6 +300,8 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
         const v = validateNickname(body.nickname);
         if (!v.ok) return sendJson(res, 400, { error: v.reason }, originHeader);
         const user = await store.updateUser(identity.uid, { nickname: v.nickname, isGuest: identity.isGuest });
+        profileCache.delete(identity.uid);
+        lbCache.clear();
         return sendJson(res, 200, { user }, originHeader);
       }
 
@@ -273,6 +313,8 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
           try { onUserDeleted(identity.uid); } catch {}
         }
         await store.deleteUser(identity.uid);
+        profileCache.delete(identity.uid);
+        lbCache.clear();
         return sendJson(res, 200, { ok: true, deleted: identity.uid }, originHeader);
       }
 
@@ -375,11 +417,16 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
             rulesVersion: verified.rulesVersion,
             achievedAt: Date.now(),
           };
-          const w = await store.recordScore({ mode: session.mode, period: weekKey(), entry });
-          const a = await store.recordScore({ mode: session.mode, period: 'all', entry });
+          const tasks = [
+            store.recordScore({ mode: session.mode, period: weekKey(), entry }),
+            store.recordScore({ mode: session.mode, period: 'all', entry }),
+          ];
           if (session.daily && session.day) {
-            await store.recordScore({ mode: session.mode, period: `daily:${session.day}`, entry });
+            tasks.push(store.recordScore({ mode: session.mode, period: `daily:${session.day}`, entry }));
           }
+          const [w, a] = await Promise.all(tasks);
+          lbCache.clear();
+          profileCache.delete(identity.uid);
           ranked = true;
           improved = { week: w.improved, all: a.improved };
         }
@@ -406,4 +453,6 @@ export function createApp({ auth, store, corsOrigin = '*', onUserDeleted = null 
       return sendJson(res, status, { error: code }, originHeader);
     }
   };
+  handle.invalidateCache = () => { lbCache.clear(); profileCache.clear(); };
+  return handle;
 }

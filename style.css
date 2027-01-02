@@ -1,5 +1,5 @@
-@font-face { font-family: "National Park"; src: url(fonts/NationalPark.woff2) format("woff2"); font-weight: 200 800; font-display: block; }
-@font-face { font-family: "Jua"; src: url(fonts/Jua.woff2) format("woff2"); font-weight: 200 800; font-display: block; }
+@font-face { font-family: "National Park"; src: url(fonts/NationalPark.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Jua"; src: url(fonts/Jua.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 :root { --paper: #dbe7d2; --ink: #16233f; --red: #bf241b; --me: var(--ink); --them: var(--red); }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -30,7 +30,7 @@ nav { position: fixed; right: 16px; bottom: 12px; } nav :is(button, a) { display
 .away.live::after { content: attr(data-away); position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: .3em .7em; border: 6px solid var(--ink); border-radius: 22px; background: #fff; font-size: 40px; font-weight: 800; white-space: nowrap; z-index: 20; }
 body:not(.live) :is(#score, #count, #book, #quit, #skill-btn, #pvp-status, #cam-btn, #pitch-bar, #speed-badge, #emote-bar, #emote-pop) { display: none; }
 #pvp-status { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 6px 14px 8px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; font-size: 14px; font-weight: 800; white-space: nowrap; z-index: 6; min-width: 170px; text-align: center; }
-#pvp-timer { display: block; height: 5px; margin-top: 4px; border-radius: 99px; background: var(--red); width: var(--pct, 100%); transition: width .08s linear; }
+#pvp-timer { display: block; height: 5px; margin-top: 4px; border-radius: 99px; background: var(--red); width: 100%; transform-origin: left center; transform: scaleX(var(--pct-scale, 1)); }
 #emote-bar { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px)); display: flex; flex-direction: column; gap: 6px; z-index: 6; }
 #emote-bar button { width: 42px; height: 42px; border: 3px solid var(--ink); border-radius: 12px; background: rgba(255,255,255,.92); font-size: 20px; line-height: 1; padding: 0; }
 #emote-pop { position: fixed; left: 50%; top: max(112px, calc(env(safe-area-inset-top) + 104px)); transform: translateX(-50%); padding: 8px 18px; border: 3.5px solid var(--ink); border-radius: 999px; background: #fff; font-size: 20px; font-weight: 800; z-index: 25; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.22); animation: pop .3s; }
@@ -180,6 +180,13 @@ footer { margin-top: 12px; font-size: 11.5px; line-height: 1.4; } footer a { dis
 #card { width: min(480px, calc(100vw - 32px)); padding: 26px 28px 18px; } #card.won { border-color: var(--red); }
 h2 { font-size: clamp(38px, 9vmin, 60px); line-height: 1.1; font-weight: 800; } .won h2 { color: var(--red); } #line { margin-top: 6px; font-size: 25px; font-weight: 800; } #card p:empty { display: none; }
 #say, #tip { margin-top: 10px; font-size: 18px; text-wrap: balance; } #tip { color: var(--red); } .card-sub { display: flex; justify-content: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; } #back, #share-btn { min-height: 44px; padding: 0 16px; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; font-weight: 800; } #share-btn { color: var(--red); } #keys { margin-top: 6px; font-size: 14px; }
+.rank-list li button.row-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; }
+.prep-skills { margin-top: 8px; padding-top: 8px; border-top: 2px dashed rgba(22,35,63,.16); }
+.prep-skill-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.prep-skill-btn { min-height: 30px; padding: 0 9px; border: 2px solid var(--ink); border-radius: 9px; background: #fff; font-size: 12px; font-weight: 800; }
+.prep-skill-btn.on { background: var(--red); color: #fff; }
+.reconnect-bar { display: flex; gap: 6px; margin-top: 6px; justify-content: center; }
+.reconnect-bar button { min-height: 28px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 8px; background: var(--paper); font-size: 12px; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @media (max-aspect-ratio: 3/4) {                /* the same line as in view.js */
   #hud-top { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); max-width: calc(100vw - 16px); gap: 6px; }
