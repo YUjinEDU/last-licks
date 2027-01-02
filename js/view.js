@@ -75,10 +75,13 @@ export function over(pitch) {
   const to = [dx, PLATE[1]], up = z.plate - z.y + y * z.c, own = .8 * z.b;
   return { to, high: up / z.s - 4, reach: up / own, step: to[0] + 1 - BOX[0] - own / z.s };
 }
-/** From where a pitch ends to where it seems to go, on the screen, up is plus. Amplified for sharper breaking-ball visuals. */
-export const apart = (pitch, to) => {
-  const z = curZone(), { x, y } = place(pitch), k = pitch?.magic ? 2.4 : 1.65;
-  return [(to.x - x) * z.a * k, (to.y - y) * z.c * k];
+/** Visual Magnus break vector (pixels, up is plus) using consistent RHP Statcast HB/IVB directions. Flips horizontally on reverse pitcher cam. */
+export const apart = (pitch) => {
+  if (!pitch || pitch.missed || pitch.slip) return [0, 0];
+  const z = curZone(), c = curNear(), spec = ALL_KINDS[pitch.kind] ?? ALL_KINDS.fast;
+  const mul = pitch.magic ? 1.65 : 1;
+  const dir = c.reverse ? -1 : 1;
+  return [(spec.hb ?? 0) * z.a * mul * dir, (spec.ivb ?? 0) * z.c * mul];
 };
 const cells = (px, py) => { const z = curZone(), c = curNear(), k = c.w / innerWidth; return { x: px * k / z.a, y: -py * k / z.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });
 /** Where a point of the page is, in cells from the middle of the zone. */
