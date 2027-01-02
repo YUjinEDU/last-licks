@@ -8,5 +8,11 @@
   },
   "android": {
     "backgroundColor": "#dbe7d2"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": ["google.com"]
+    }
   }
 }
