@@ -79,7 +79,7 @@ export function over(pitch) {
 export const apart = (pitch) => {
   if (!pitch || pitch.missed || pitch.slip) return [0, 0];
   const z = curZone(), c = curNear(), spec = ALL_KINDS[pitch.kind] ?? ALL_KINDS.fast;
-  const mul = pitch.magic ? 1.65 : 1;
+  const mul = pitch.magic ? 1.45 : 1;
   const dir = c.reverse ? -1 : 1;
   return [(spec.hb ?? 0) * z.a * mul * dir, (spec.ivb ?? 0) * z.c * mul];
 };
