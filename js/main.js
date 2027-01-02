@@ -230,18 +230,7 @@ $('skill-btn').onclick = () => {
   if (left <= 0) return;
   skillArmed = id;
   if (!g.top && mode === 'pitch' && thrown && id === 'hawk') {
-    const prevS = clock(now());
     thrown = viewPitchWithSkill(thrown, 'hawk');
-    if (g.mode === 'match') {
-      // Keep pitch clock monotonic when deepening slow-mo mid-pitch
-      const afterS = clock(now());
-      if (afterS < prevS) {
-        const slowFactor = Math.max(0.2, thrown.slow ?? 0.42);
-        t0 -= (prevS - afterS) / slowFactor;
-        const fixedS = clock(now());
-        if (fixedS < prevS) t0 -= (prevS - fixedS) / slowFactor;
-      }
-    }
   }
   showCutIn(id);
   setPitcherCam(pitcherView && g.top);
@@ -287,8 +276,8 @@ function pause(title, small) {
 }
 const breathe = () => { for (const p of Object.values(scene.players)) p.breath = true; };
 
-/** s since t0. Slow-motion applies ONLY in casual single-player ('match'); challenges ('bat') and PvP run at true 1x speed. */
-const clock = (t) => mode === 'pitch' && !g.top && g.mode === 'match' ? bot.slowed(t - t0, cross - (1 - bot.NEAR) * thrown.travel, cross + SWINGS, thrown.slow) : t - t0;
+/** s since t0. Always runs at crisp 1x real-time speed (no slow-motion). */
+const clock = (t) => t - t0;
 /** The next pitch, or whatever comes instead of it. */
 function next(t) {
   if (later) { later.run(); later = null; }       // the player did not wait for the end
@@ -297,9 +286,11 @@ function next(t) {
   if (g.top !== was.top || g.inning !== was.inning && g.mode === 'match') return pause(...(g.top ? W.extra : W.mine(g.them + 1 - g.me)));
   const { half } = g, before = mode === 'break' ? null : scene, beforeT = before && (live ? CONTACT + (t - t0) * HASTE : t - t0), same = before && !live && half.strikes + half.balls > 0;
   Object.assign(SPOTS, stand(HOME, half.batter, salt + g.inning * 40)); live = false; swung = null; old = true; board();
+  setPitcherCam(pitcherView && g.top);
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1])); breathe(); if (before) scene.follow(before, beforeT, same);
   if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
     const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
+    renderPitchBar();
     return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || g.left.me < .5 && tell('tired', 1) || tell('read', 1) || tell('others', 1) || tell('yellow', 1) || tell(thumb ? 'where' : 'keys', 1));
   }
   cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand);

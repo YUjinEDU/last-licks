@@ -45,12 +45,12 @@ export function size() {
   g.canvas.width = W * dpr; g.canvas.height = H * dpr;
   const w = tall ? 780 : Math.max(1200, 900 * W / H), h = w * H / W, low = h - 900;
   wide = tall ? { ...CAMERAS.tall, w, h, cy: 500 + low * .5 } : { ...CAMERAS.wide, w, h, cx: w / 2, cy: 492 + low };
-  if (tall) {                                     // a tall screen: look down more steeply, so that the ball has a longer way to come
-    const top = h * .27, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 24, back: 40, up: 150, zoom: 700 * k, cx: 390, cy: 0, body: 128 * Math.max(.75, k) };
+  if (tall) {                                     // a tall screen: look down cleanly with deeper pitcher-to-plate sightline
+    const top = h * .24, k = Math.min(1, (h - 110 - top) / 1120); near = { w, h, pitch: 20, back: 50, up: 132, zoom: 680 * k, cx: 390, cy: 0, body: 128 * Math.max(.75, k) };
     near.cy = top - project(near, HOME)[1];
     mound = { w, h, pitch: 12, back: 92, up: 24, zoom: 620 * k, cx: 390, cy: h * 0.44, body: 128 * Math.max(.75, k), reverse: true };
   } else {
-    near = { w, h, pitch: 18, back: 62, up: 44, zoom: 1000, cx: w / 2, cy: 330 + low, body: 150 };
+    near = { w, h, pitch: 15, back: 72, up: 36, zoom: 960, cx: w / 2, cy: 330 + low, body: 146 };
     mound = { w, h, pitch: 10, back: 92, up: 22, zoom: 860, cx: w / 2, cy: h * 0.47, body: 146, reverse: true };
   }
   const makeZone = (c, uScale) => {
@@ -75,9 +75,9 @@ export function over(pitch) {
   const to = [dx, PLATE[1]], up = z.plate - z.y + y * z.c, own = .8 * z.b;
   return { to, high: up / z.s - 4, reach: up / own, step: to[0] + 1 - BOX[0] - own / z.s };
 }
-/** From where a pitch ends to where it seems to go, on the screen, up is plus. */
+/** From where a pitch ends to where it seems to go, on the screen, up is plus. Amplified for sharper breaking-ball visuals. */
 export const apart = (pitch, to) => {
-  const z = curZone(), { x, y } = place(pitch), k = pitch?.magic ? 2.0 : 1;
+  const z = curZone(), { x, y } = place(pitch), k = pitch?.magic ? 2.4 : 1.65;
   return [(to.x - x) * z.a * k, (to.y - y) * z.c * k];
 };
 const cells = (px, py) => { const z = curZone(), c = curNear(), k = c.w / innerWidth; return { x: px * k / z.a, y: -py * k / z.c }; }, reached = ({ x, y }) => ({ x: Math.min(1.7, Math.max(-1.5, x)), y: Math.min(2.1, Math.max(-2.1, y)) });

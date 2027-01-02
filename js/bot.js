@@ -17,17 +17,17 @@ export const reach = (team) => 0.88 + 0.04 * mark(team, 'glove');
 // x, y: its cell. ball: it ends off the zone, at `at`. missed: nobody wanted it there, and it shows from the start.
 // travel: s from the player's hand to the plate. cost: how much it tires. bends: how many cells beside and above its end it seems to go at first. A changeup is only slow.
 export const KINDS = {
-  fast: { travel: 0.60, cost: 1, kmh: [142, 160], arc: 0.25, exp: 3.0, color: '#16233f', arrow: '↑' },
-  slider: { travel: 0.74, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.85, exp: 4.5, color: '#2563eb', arrow: '→' },
-  change: { travel: 0.92, cost: 1, kmh: [108, 126], arc: 2.3, exp: 3.4, color: '#d97706', arrow: '↓' },
-  curve: { travel: 0.88, cost: 1.3, bends: [1.2, 2.2], kmh: [106, 124], arc: 4.2, exp: 2.9, color: '#16a34a', arrow: '↷' },
-  fork: { travel: 0.67, cost: 1.35, bends: [0, 2.1], kmh: [126, 144], arc: 0.45, exp: 5.5, color: '#dc2626', arrow: '⤓' },
+  fast: { travel: 0.82, cost: 1, kmh: [142, 160], arc: 0.3, exp: 3.0, color: '#16233f', arrow: '↑' },
+  slider: { travel: 0.98, cost: 1.3, bends: [2, 0], kmh: [122, 140], arc: 0.9, exp: 4.8, color: '#2563eb', arrow: '→' },
+  change: { travel: 1.18, cost: 1, kmh: [108, 126], arc: 2.5, exp: 3.4, color: '#d97706', arrow: '↓' },
+  curve: { travel: 1.14, cost: 1.3, bends: [1.6, 2.8], kmh: [106, 124], arc: 4.6, exp: 3.1, color: '#16a34a', arrow: '↷' },
+  fork: { travel: 0.92, cost: 1.35, bends: [0, 2.6], kmh: [126, 144], arc: 0.5, exp: 5.8, color: '#dc2626', arrow: '⤓' },
 };
 export const ALL_KINDS = {
   ...KINDS,
-  twoSeam: { travel: 0.63, cost: 1.05, bends: [-1.4, 1.0], kmh: [136, 154], arc: 0.55, exp: 3.8, color: '#ea580c', arrow: '↙' },
-  cutter: { travel: 0.64, cost: 1.15, bends: [1.5, 0.3], kmh: [134, 151], arc: 0.5, exp: 5.0, color: '#0284c7', arrow: '↘' },
-  knuckle: { travel: 1.02, cost: 1.1, bends: [1.3, 1.3], kmh: [92, 108], arc: 2.8, exp: 2.7, wobble: true, color: '#9333ea', arrow: '〰' },
+  twoSeam: { travel: 0.86, cost: 1.05, bends: [-1.9, 1.4], kmh: [136, 154], arc: 0.6, exp: 4.0, color: '#ea580c', arrow: '↙' },
+  cutter: { travel: 0.88, cost: 1.15, bends: [2.0, 0.5], kmh: [134, 151], arc: 0.55, exp: 5.2, color: '#0284c7', arrow: '↘' },
+  knuckle: { travel: 1.28, cost: 1.1, bends: [1.7, 1.7], kmh: [92, 108], arc: 3.0, exp: 2.7, wobble: true, color: '#9333ea', arrow: '〰' },
 };
 export const PITCH_LIST = ['fast', 'twoSeam', 'cutter', 'slider', 'curve', 'change', 'fork', 'knuckle'];
 /** What can be thrown to a high cell, one in the middle and a low one, in the order of the gauge. */
@@ -137,6 +137,6 @@ function theirs(fast, missed, bends, shows, middle, slow, rand) {
 }
 const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
 /** A better arm is quicker, bends more pitches, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
-export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.065 * arm) * (1.12 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.18 + 0.07 * arm, 0.2 + 0.07 * arm, 0.6 - 0.08 * arm, 0.3 + 0.05 * arm, rand); }
-/** The batting challenge: slow and straight at first, quicker with every batter, and with less and less slow motion. n: which one, from 1. */
-export const quicker = (n, count, rand) => theirs(Math.max(0.66, 1.15 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n > 3 ? 0.35 : 0, Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.2, 0.6 - 0.04 * n), Math.min(1, 0.31 + 0.05 * n), rand);
+export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.055 * arm) * (1.32 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.18 + 0.07 * arm, 0.2 + 0.07 * arm, 0.6 - 0.08 * arm, 0.3 + 0.05 * arm, rand); }
+/** The batting challenge: slow and straight at first, quicker with every batter, with longer sightline. n: which one, from 1. */
+export const quicker = (n, count, rand) => theirs(Math.max(0.86, 1.34 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n > 3 ? 0.35 : 0, Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.2, 0.6 - 0.04 * n), Math.min(1, 0.31 + 0.05 * n), rand);
