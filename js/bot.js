@@ -130,13 +130,37 @@ export function swing(b, thrown, want, strikes, past, rand) {
 }
 
 // ------------------------------------------------------------------ the player bats
-/** A pitch of theirs. fast: s of a straight one. missed, bends: how often it misses the zone, and how often it is not a straight one. shows: how much of the way the ball has come when the page tells the cell. middle: how often it is not beside, and not above or below, the middle. slow: how fast the game runs as it comes near. */
+const CORNERS = [[-1, 1], [1, 1], [-1, -1], [1, -1]];
+const EDGES = [[0, 1], [0, -1], [-1, 0], [1, 0]];
+const BREAK_BY_ROW = {
+  1: ['slider', 'cutter', 'change', 'slider'],
+  0: ['slider', 'curve', 'cutter', 'change', 'knuckle'],
+  [-1]: ['curve', 'fork', 'change', 'slider'],
+};
+const FAST_POOL = ['fast', 'fast', 'fast', 'twoSeam', 'cutter'];
+
+/** A pitch of theirs. fast: s of a straight one. missed, bends: how often it misses the zone, and how often it is a breaking ball. shows: how much of the way the ball has come when the page tells the cell. middle: chance of throwing straight down the heart (0,0). slow: legacy speed multiplier. */
 function theirs(fast, missed, bends, shows, middle, slow, rand) {
-  const spot = () => rand() < middle ? 0 : rand() < 0.5 ? -1 : 1, x = spot(), y = spot(), kind = CHOICE[y][rand() < bends ? rand() < 0.6 ? 1 : 2 : 0], out = rand() < missed;
-  return { x, y, kind, travel: fast * (1 + 0.8 * (KINDS[kind].travel / KINDS.fast.travel - 1)), shows, slow, ...out ? { missed: true, ...beyond(x, y, rand() < 0.5) } : kind === 'fork' && beyond(x, y) };
+  let x, y;
+  if (rand() < middle) {
+    x = 0; y = 0;
+  } else {
+    [x, y] = one(rand() < 0.62 ? CORNERS : EDGES, rand);
+  }
+  const kind = rand() < bends ? one(BREAK_BY_ROW[y], rand) : one(FAST_POOL, rand);
+  const spec = ALL_KINDS[kind] ?? KINDS.fast;
+  const out = rand() < missed;
+  const travel = fast * (1 + 0.8 * (spec.travel / KINDS.fast.travel - 1));
+  if (out) return { x, y, kind, travel, shows, slow, missed: true, ...beyond(x, y, rand() < 0.5) };
+  if (kind === 'fork') {
+    return y === -1
+      ? { x, y, kind, travel, shows, slow, ball: true, at: { x, y: -2 } }
+      : { x, y: y - 1, kind, travel, shows, slow };
+  }
+  return { x, y, kind, travel, shows, slow };
 }
 const wild = ({ balls, strikes }, base) => (base + 0.1 * balls) / (1 + strikes);
-/** A better arm is quicker, bends more pitches, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
-export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.055 * arm) * (1.32 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.18 + 0.07 * arm, 0.2 + 0.07 * arm, 0.6 - 0.08 * arm, 0.3 + 0.05 * arm, rand); }
-/** The batting challenge: slow and straight at first, quicker with every batter, with longer sightline. n: which one, from 1. */
-export const quicker = (n, count, rand) => theirs(Math.max(0.86, 1.34 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n > 3 ? 0.35 : 0, Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.2, 0.6 - 0.04 * n), Math.min(1, 0.31 + 0.05 * n), rand);
+/** A better arm is quicker, bends more pitches, paints corners more often, hides them longer and leaves the batter less time. left: his strength; a tired one is slower and misses more. A ball makes the next one likelier, a strike calms him down. */
+export function throws(team, left, count, rand) { const arm = mark(team, 'arm'); return theirs((1 - 0.055 * arm) * (1.32 - 0.12 * left), wild(count, 0.16 + 0.25 * (1 - left)), 0.38 + 0.08 * arm, 0.2 + 0.07 * arm, Math.max(0.06, 0.22 - 0.03 * arm), 0.3 + 0.05 * arm, rand); }
+/** The batting challenge: mixes breaking balls and corner locations early, ramping up quickly with each batter. n: which one, from 1. */
+export const quicker = (n, count, rand) => theirs(Math.max(0.86, 1.34 * 0.96 ** (n - 1)), n > 1 ? wild(count, 0.15) : 0, n === 1 ? 0.25 : Math.min(0.72, 0.32 + 0.045 * n), Math.min(0.55, 0.2 + 0.03 * n), Math.max(0.06, 0.26 - 0.025 * n), Math.min(1, 0.31 + 0.05 * n), rand);

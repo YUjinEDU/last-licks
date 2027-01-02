@@ -293,7 +293,7 @@ function next(t) {
     renderPitchBar();
     return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || g.left.me < .5 && tell('tired', 1) || tell('read', 1) || tell('others', 1) || tell('yellow', 1) || tell(thumb ? 'where' : 'keys', 1));
   }
-  cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand);
+  cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve', 'cutter', 'fork', 'knuckle'].includes(thrown?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand) : bot.throws(g.team, g.left.them, half, rand);
   if (skillArmed === 'hawk') thrown = viewPitchWithSkill(thrown, 'hawk');
   cross = RELEASE + thrown.travel; mode = 'pitch'; updateSkillBtn();
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
@@ -929,8 +929,7 @@ function plate(s) {
   if (!g.top) {
     const showRing = !isPro || skillArmed === 'hawk' || thrown?.hawk;
     const ball = !showRing || !thrown ? null : way < (thrown.shows ?? 0) ? null : way < effectiveTurns && !thrown.missed ? bot.seems(thrown) : thrown;
-    const timingProg = mode === 'pitch' && thrown?.travel && s >= RELEASE ? way : null;
-    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball, timingProg };
+    return { alpha, bat: swung ?? cell, batScale: batSizeScale(skillArmed), activeSkill: skillArmed, ball };
   }
   const came = swung && s > cross + swung.off - .14, bat = came || live ? swung : want;
   const hideGuess = isPro && !came && !live;
