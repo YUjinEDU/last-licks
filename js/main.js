@@ -165,7 +165,64 @@ function saveRecords(nextRec) {
 }
 
 // ------------------------------------------------------------------ the words on the field
-function word(text, small = '', good = false, call = '') { const e = $('word'); old = false; e.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } e.className = good ? 'good' : text ? '' : 'say'; if (call) e.dataset.call = call; else delete e.dataset.call; void e.offsetWidth; e.classList.add('pop'); }
+function clearWord() {
+  const e = $('word'), fx = $('call-fx');
+  e.textContent = '';
+  e.className = '';
+  delete e.dataset.call;
+  if (fx) { fx.hidden = true; fx.className = ''; delete fx.dataset.call; fx.textContent = ''; }
+}
+const CALL_MONO = { strike: 'S', miss: '✕', foul: 'F', ball: 'B', k: 'K', walk: 'BB', out: 'OUT', dp: 'DP', hit: 'H', homer: 'HR', hragainst: 'HR' };
+function buildCallCount(snap) {
+  if (!snap) return null;
+  const row = document.createElement('div');
+  row.className = 'call-count';
+  const group = (cls, label, n, total) => {
+    const sp = document.createElement('span');
+    sp.className = `cc-grp ${cls}`;
+    const b = document.createElement('b');
+    b.textContent = label;
+    sp.append(b);
+    for (let i = 0; i < total; i++) {
+      const dot = document.createElement('i');
+      if (i < n) dot.className = 'on';
+      if (cls === 'cc-o') dot.textContent = '×';
+      sp.append(dot);
+    }
+    return sp;
+  };
+  if (typeof snap.balls === 'number') row.append(group('cc-b', 'B', snap.balls, snap.ballsMax ?? 3));
+  if (typeof snap.strikes === 'number') row.append(group('cc-s', 'S', snap.strikes, snap.strikesMax ?? 2));
+  if (typeof snap.outs === 'number') row.append(group('cc-o', 'O', snap.outs, 3));
+  return row;
+}
+function word(text, small = '', good = false, call = '', countSnap = null) {
+  const e = $('word'), fx = $('call-fx');
+  old = false;
+  e.textContent = text;
+  if (call && countSnap) {
+    const cRow = buildCallCount(countSnap);
+    if (cRow) e.append(cRow);
+  }
+  if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); }
+  e.className = good ? 'good' : text ? '' : 'say';
+  if (call) {
+    e.dataset.call = call;
+    if (fx) {
+      fx.textContent = CALL_MONO[call] || '';
+      fx.dataset.call = call;
+      fx.hidden = false;
+      fx.className = '';
+      void fx.offsetWidth;
+      fx.className = 'flash';
+    }
+  } else {
+    delete e.dataset.call;
+    if (fx) { fx.hidden = true; fx.className = ''; delete fx.dataset.call; fx.textContent = ''; }
+  }
+  void e.offsetWidth;
+  e.classList.add('pop');
+}
 function number(id, v, name, up) { const p = $(id), b = p.firstChild; p.hidden = v === null; p.lastChild.textContent = name; p.classList.toggle('now', up); if (b.textContent === String(v)) return; b.textContent = v; b.className = ''; void b.offsetWidth; if (v) b.className = 'up'; }
 function board() {
   const { them, me } = total(g), { outs, strikes, balls, book } = g.half, row = retired(g), left = Math.round(100 * g.left[g.top ? 'me' : 'them']);
@@ -414,7 +471,7 @@ function release(s, h) {
   if (activePitchSkill) thrown._skill = activePitchSkill;
   if (pitchHealAmount(activePitchSkill) > 0) g = { ...g, left: { ...g.left, me: Math.min(1, g.left.me + pitchHealAmount(activePitchSkill)) } };
   showSpeed(thrown);
-  cross = leaves + thrown.travel; $('word').textContent = '';
+  cross = leaves + thrown.travel; clearWord();
   const { rel } = pitcherPoses(thrown.hand, thrown.slot, pitcherView && g?.top);
   p.pose(s, leaves + .04, rel, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
   swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
@@ -469,14 +526,14 @@ function settle(s, t) {
   const canUseBatSkill = !g.top && skillArmed && skillUses.bat > 0 && (swung !== null || isTakeConsumable(skillArmed));
   const activeBatSkill = canUseBatSkill ? skillArmed : null;
   if (activeBatSkill) { skillUses.bat--; skillArmed = null; }
-  const field = g.top, before = g.half.runs, { strikes } = g.half, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team), homer: HOMER * batHomerScale(activeBatSkill, g.half), batScale: batSizeScale(activeBatSkill), speedBoost: activeBatSkill === 'speed' });
+  const field = g.top, before = g.half.runs, { strikes, outs: prevOuts } = g.half, r = pitch(g.half, swung, thrown, SPOTS, field ? { homer: thrown.slip ? .02 : bot.room(want.who) } : g.mode === 'bat' ? {} : { glove: bot.reach(g.team), homer: HOMER * batHomerScale(activeBatSkill, g.half), batScale: batSizeScale(activeBatSkill), speedBoost: activeBatSkill === 'speed' });
   const pitchCost = (bot.ALL_KINDS[thrown.kind] ?? bot.KINDS.fast).cost * (thrown.costScale ?? 1) * pitchCostScale(thrown._skill);
   g = tire(walkOff({ ...g, half: r.half }), pitchCost); if (field) past.push(bot.remember(thrown, want, strikes));
   updateSkillBtn();
   const why = !field && !swung && !thrown.ball && tell(thumb ? 'letGo' : 'look') || field && r.ball.type === 'ball' && !thrown.missed && tell('drops', 2) || (thrown.slip ? W.slipped : W.why(thrown, swung, field, r.short in W.hits));
   if (!field && swung) bring(s + .08);
   if (!r.play) {                                  // nothing in play
-    mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.1 : .75);
+    mode = 'gone'; ends = Math.max(s, cross) + (r.out ? 1.65 : 1.15);
     if (!field) showSpeed(thrown);
     recordRecap(thrown);
     if (r.ball.type === 'foul') {
@@ -488,14 +545,17 @@ function settle(s, t) {
     }
     else { if (swung) sound.play.whiff(); sound.play.glove(Math.max(0, cross + .15 - s)); }
     const callTag = r.out ? 'k' : { foul: 'foul', ball: 'ball', miss: 'miss', looked: 'strike' }[r.ball.type] || '';
-    word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul', callTag); if (r.out && field) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
+    const countSnap = r.out
+      ? { strikes: 3, strikesMax: 3, outs: Math.min(3, prevOuts + 1) }
+      : { balls: r.half.balls, strikes: r.half.strikes, outs: r.half.outs };
+    word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul', callTag, countSnap); if (r.out && field) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
     if (r.out) scene.players.B.pose(s + .2, s + .5, { lean: .25, bend: .5, tall: .9 });
     return board();
   }
   // In play, or a walk. The whole play is known now; the director acts it out, from the moment of contact on.
   const kind = r.ball.type, big = kind === 'homer', at = t0 + s; setPitcherCam(false); look(1); scene = direct(r.play, 'live', over(thrown), curBatSide); look(eased());
   // held: the ball waits while the whole swing of .14 s comes round.
-  mode = 'play'; live = true; $('word').textContent = ''; held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
+  mode = 'play'; live = true; clearWord(); held = calm || r.walk ? 0 : (field ? .02 : .08) + (big ? .04 : 0); t0 = at + held;
   if (big) {
     shake = t0;
     const meters = Math.round((r.ball.feet ?? 420) * 0.3048);
@@ -511,7 +571,12 @@ function settle(s, t) {
   later = { at: t0 + when, run() {
     const headline = !hit ? outs > 1 ? W.dp : W.out : !field ? hit : big ? W.HRagainst : W.hit(hit);
     const callTag = r.walk ? 'walk' : !hit ? (outs > 1 ? 'dp' : 'out') : big ? (field ? 'hragainst' : 'homer') : 'hit';
-    word(headline, [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good, callTag);
+    const countSnap = r.walk
+      ? { balls: 4, ballsMax: 4, outs: r.half.outs }
+      : !hit
+        ? { outs: Math.min(3, prevOuts + outs) }
+        : { outs: r.half.outs };
+    word(headline, [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good, callTag, countSnap);
     if (good) { setBanner(headline, 2.2, big ? 1.0 : 0.75); hit ? sound.play.cheer(big ? 1 : r.walk ? .2 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); } else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
   } };
 }
@@ -528,7 +593,7 @@ function refreshBar() {
 }
 function menu() {
   mode = 'menu'; g = null; selectedKind = null; skillArmed = null; rematchBtnRef = null; menuDrawnOnce = false; clearCelebration();
-  setPitcherCam(false); setNightMode(records.stadiumTheme === 'night'); $('card').hidden = true; $('menu').hidden = false; $('word').textContent = ''; $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; $('emote-bar').hidden = true; $('skill-btn').hidden = true; $('pvp-status').hidden = true; document.body.classList.remove('live');
+  setPitcherCam(false); setNightMode(records.stadiumTheme === 'night'); $('card').hidden = true; $('menu').hidden = false; clearWord(); $('speed-badge').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; $('emote-bar').hidden = true; $('skill-btn').hidden = true; $('pvp-status').hidden = true; document.body.classList.remove('live');
   if (quitResetTimer) { clearTimeout(quitResetTimer); quitResetTimer = null; $('quit').textContent = W.quit; }
   refreshBar();
   [inks.field, inks.bat] = [INK, RED]; for (const k in SPOTS) SPOTS[k] = [...HOME[k]]; look(1); scene = new Scene('live'); setUp(scene); breathe(); live = false; t0 = now(); shot = 1;
@@ -556,7 +621,7 @@ function keep() {
 function finish() {
   const myGen = ++finishGen;
   const { them, me } = total(g), card = $('card'), { isNew: record, earned } = keep(), put = (title, line, say, tip, more, then) => { card.querySelector('h2').textContent = title; $('line').textContent = line; $('say').textContent = say; $('tip').textContent = tip; $('gain').textContent = earned ? W.earned(earned) : ''; $('more').textContent = more; $('more').onclick = () => seen() && then(); };
-  mode = 'menu'; opened = now(); $('word').textContent = ''; $('speed-badge').hidden = true; $('skill-btn').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0; document.body.classList.remove('live');
+  mode = 'menu'; opened = now(); clearWord(); $('speed-badge').hidden = true; $('skill-btn').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0; document.body.classList.remove('live');
   if (g.mode === 'match') {
     const won = g.end === 'win', { team } = g, then = won ? coming(team.league) : team;
     lastShareText = `⚾ ${W.title}\n${won ? '🏆' : '🔥'} ${called(team)} ${them} : ${me} ${W.me}\nhttps://last-licks-kr-26.web.app`;
@@ -718,7 +783,7 @@ function showPvpEndCard(msg) {
   const opp = st.players[oppIdx];
   const card = $('card');
   mode = 'menu'; opened = now(); pvp = null; pvpDeadline = 0; skillArmed = null; menuDrawnOnce = false;
-  $('word').textContent = ''; $('speed-badge').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0;
+  clearWord(); $('speed-badge').hidden = true; bannerText = ''; bannerUntil = 0; speedUntil = 0;
   $('pvp-status').hidden = true; $('skill-btn').hidden = true; $('emote-bar').hidden = true; $('pitch-bar').hidden = true; $('cam-btn').hidden = true;
   setPitcherCam(false);
   document.body.classList.remove('live');
@@ -926,13 +991,19 @@ pvpClient.onPvpMessage((msg) => {
       const headline = !hit ? (ev.play.outs.length > 1 ? W.dp : W.out) : (!wasPitching ? hit : big ? W.HRagainst : W.hit(hit));
       const sub = runsDelta ? (wasPitching ? W.lost(runsDelta) : W.scored(runsDelta)) : '';
       const callTag = ev.walk ? 'walk' : !hit ? (ev.play.outs.length > 1 ? 'dp' : 'out') : big ? (wasPitching ? 'hragainst' : 'homer') : 'hit';
-      word(headline, sub, good, callTag);
+      const prevO = prevState?.half?.outs ?? 0;
+      const countSnap = ev.walk
+        ? { balls: 4, ballsMax: 4, outs: ev.switched ? prevO : (msg.state.half?.outs ?? prevO) }
+        : !hit
+          ? { outs: Math.min(3, prevO + ev.play.outs.length) }
+          : { outs: ev.switched ? prevO : (msg.state.half?.outs ?? prevO) };
+      word(headline, sub, good, callTag, countSnap);
       if (ev.walk) sound.play.glove();
       else if (big) { sound.play.crack(1); sound.play.cheer(1); }
       else if (hit) { sound.play.crack(.7); if (good) sound.play.cheer(.4); }
       else { sound.play.crack(.2); sound.play.glove(); if (wasPitching) sound.play.cheer(.3); }
     } else {
-      live = false; shot = 0; look(0); mode = 'gone'; t0 = now(); ends = ev.out ? 1.25 : 0.95;
+      live = false; shot = 0; look(0); mode = 'gone'; t0 = now(); ends = ev.out ? 1.65 : 1.15;
       if (!wasPitching) showSpeed(ev.thrown);
       if (ev.out || ev.switched) { atBatPitches = []; recapKey = ''; } else { syncRecap(); recordRecap(ev.thrown); }
       const basesForScene = ev.switched ? prevState.half.bases : msg.state.half.bases;
@@ -957,7 +1028,11 @@ pvpClient.onPvpMessage((msg) => {
       }
       const good = ev.ball?.type === 'ball' ? !wasPitching : (wasPitching && ev.ball?.type !== 'foul');
       const callTag = ev.out ? 'k' : { foul: 'foul', ball: 'ball', miss: 'miss', looked: 'strike' }[ev.ball?.type] || '';
-      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', good, callTag);
+      const prevO = prevState?.half?.outs ?? 0;
+      const countSnap = ev.out
+        ? { strikes: 3, strikesMax: 3, outs: Math.min(3, prevO + 1) }
+        : { balls: msg.state.half?.balls ?? 0, strikes: msg.state.half?.strikes ?? 0, outs: msg.state.half?.outs ?? 0 };
+      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', good, callTag, countSnap);
     }
     updateSkillBtn();
   } else if (msg.type === 'pvp_emote' && pvp) {
