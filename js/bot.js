@@ -42,7 +42,7 @@ const beyond = (x, y, other) => {
 const rowOf = (y) => (y > 0.5 ? 1 : y < -0.5 ? -1 : 0);
 const isOut = (x, y) => Math.abs(x) > 1.5 || Math.abs(y) > 1.5;
 /** Arm-slot pitch movement profile multipliers: overhand boosts vertical drop/ride, sidearm boosts lateral sweep/run. */
-export const slotMods = (slot) => slot === 'over' ? { hb: 0.85, ivb: 1.24 } : slot === 'side' ? { hb: 1.30, ivb: 0.78 } : { hb: 1, ivb: 1 };
+export const slotMods = (slot) => slot === 'over' ? { hb: 0.78, ivb: 1.38 } : slot === 'side' ? { hb: 1.48, ivb: 0.68 } : { hb: 1, ivb: 1 };
 /** Deterministic batter handedness (~35% LHB like MLB). */
 export const batterSide = (idx) => ((Math.abs(Math.floor(idx || 0)) * 7 + 3) % 20) < 7 ? 'L' : 'R';
 /** Deterministic pitcher profile (handedness + arm slot) without mutating generated teams.js. */
