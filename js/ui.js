@@ -154,7 +154,11 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         if (pvpErrEl) pvpErrEl.textContent = W.challengeDeclined(msg.by);
       }
     } else if (msg.type === 'prep_start' || msg.type === 'prep_update') {
-      if (msg.type === 'prep_update' && (!activePrep || msg.prep?.prepId === leavingPrepId)) return;
+      if (msg.type === 'prep_update' && (!activePrep || msg.prep?.prepId !== activePrep.prepId || msg.prep?.prepId === leavingPrepId)) return;
+      if (msg.type === 'prep_start' && isInGame()) {
+        pvpClient.sendPvp({ type: 'prep_leave' });
+        return;
+      }
       if (msg.type === 'prep_start') {
         leavingPrepId = null;
         prepAutoDeadline = msg.prep?.autoRemainingMs ? Date.now() + msg.prep.autoRemainingMs : 0;
@@ -174,8 +178,10 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
       leavingPrepId = null;
       stopPrepCountdown();
       if (wasPrep && msg.type === 'prep_cancelled') {
-        showPvp({ refreshOnline: false });
-        if (pvpErrEl) pvpErrEl.textContent = W.prepCancelled;
+        if (!isInGame()) {
+          showPvp({ refreshOnline: false });
+          if (pvpErrEl) pvpErrEl.textContent = W.prepCancelled;
+        }
       } else if (msg.type === 'prep_left' && currentView === 'prep') {
         close({ keepWait: true });
       }
@@ -223,7 +229,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         already_in_match: W.pvpAlreadyInMatch,
         player_busy: W.challengeBusy,
         player_offline: W.challengeOffline,
-        invite_expired: W.challengeDeclined(''),
+        invite_expired: W.challengeDeclined(null),
       };
       const text = errMap[msg.code] || W.rankOffline;
       if (!panel.hidden && currentView === 'profile' && msg.code === 'not_found') {
@@ -304,7 +310,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           const res = claimDailyMission(getRecords(), m.id);
           if (res.ok) {
             setRecords(res.next);
-            net.syncRecords(res.next).catch(() => {});
+            net.syncRecords(res.next).then((synced) => { if (synced) setRecords(synced); }).catch(() => {});
             showStats();
           }
         };
@@ -328,7 +334,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         btn.onclick = () => {
           const next = { ...getRecords(), title: t.id, updatedAt: Date.now() };
           setRecords(next);
-          net.syncRecords(next).catch(() => {});
+          net.syncRecords(next).then((synced) => { if (synced) setRecords(synced); }).catch(() => {});
           showStats();
         };
         trow.append(btn);
@@ -341,7 +347,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
     const rec = getRecords();
     const persist = (next) => {
       setRecords(next);
-      net.syncRecords(next).catch(() => {});
+      net.syncRecords(next).then((synced) => { if (synced) setRecords(synced); }).catch(() => {});
       showSkills();
     };
     open(W.skillsTitle, (root) => {
@@ -577,7 +583,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           chalBusy = true;
           try {
             await net.syncRecords(getRecords()).catch(() => {});
+            if (panel.hidden || isInGame()) return;
             await pvpClient.connectPvp();
+            if (panel.hidden || isInGame()) return;
             pvpTab = 'online';
             showPvp({ refreshOnline: false });
             pvpClient.sendPvp({ type: 'challenge_send', toUid: profile.uid });
@@ -874,6 +882,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
         errEl.textContent = '';
         try {
           if (!(await ensureConnected())) return;
+          if (panel.hidden || isInGame()) return;
           fn();
         } catch {
           errEl.textContent = W.rankOffline;
@@ -1179,9 +1188,10 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
             const synced = await net.syncRecords(getRecords());
             if (synced) setRecords(synced);
             onAuthChange?.();
-            showAccount();
+            if (!panel.hidden && currentView === 'account' && !isInGame()) showAccount();
           } catch (e) {
-            errEl.textContent = e.message?.includes('nickname') ? W.nickError : W.rankOffline;
+            if (e.message === 'native_auth_missing') errEl.textContent = W.nativeAuthMissing;
+            else errEl.textContent = e.message?.includes('nickname') ? W.nickError : W.rankOffline;
           } finally {
             authBusy = false;
             loginBtn.disabled = false;
@@ -1216,7 +1226,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           await net.updateNickname(nickInput.value.trim());
           pvpClient.sendPvp({ type: 'profile_refresh' });
           onAuthChange?.();
-          close();
+          if (!panel.hidden && currentView === 'account') close();
         } catch {
           errEl.textContent = W.nickError;
         } finally {
@@ -1235,7 +1245,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           pvpClient.closePvp();
           await net.signOut();
           onAuthChange?.();
-          close();
+          if (!panel.hidden && currentView === 'account') close();
         } catch {
           errEl.textContent = W.rankOffline;
         } finally {
@@ -1257,7 +1267,7 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
           pvpClient.closePvp();
           await net.deleteAccount();
           onAuthChange?.();
-          close();
+          if (!panel.hidden && currentView === 'account') close();
         } catch {
           errEl.textContent = W.rankOffline;
         } finally {
@@ -1281,7 +1291,9 @@ export function createPanel({ getRecords, setRecords, onAuthChange, isInGame = (
     }
     try {
       await net.syncRecords(getRecords()).catch(() => {});
+      if (isInGame()) return;
       await pvpClient.connectPvp();
+      if (isInGame()) return;
       pendingInviteJoin = true;
       pvpClient.sendPvp({ type: 'room_join', code: clean });
     } catch {

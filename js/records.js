@@ -119,9 +119,9 @@ export function summarizeGame(g, { firstBeat = false } = {}) {
     homers,
     strikeouts,
     walks,
-    runsScored: g.mode === 'match' ? (g.me + (g.top ? 0 : g.half.runs)) : g.mode === 'bat' ? g.half.runs : 0,
-    batScore: g.mode === 'bat' ? g.half.runs : 0,
-    pitchScore: g.mode === 'pitch' ? (g.inning - 1) * 3 + g.half.outs : 0,
+    runsScored: g.mode === 'match' ? (g.me + (g.top ? 0 : (g.half?.runs ?? 0))) : g.mode === 'bat' ? (g.half?.runs ?? 0) : 0,
+    batScore: g.mode === 'bat' ? (g.half?.runs ?? 0) : 0,
+    pitchScore: g.mode === 'pitch' ? (g.inning - 1) * 3 + (g.half?.outs ?? 0) : 0,
     earned,
   };
 }
@@ -311,12 +311,13 @@ export function mergeRecords(localRaw, remoteRaw, { serverAuthoritative = false 
     newStadiums.reduce((s, id) => s + (STADIUM_THEMES[id]?.cost ?? 0), 0);
 
   const deltaGames = Math.min(20, Math.max(0, a.games - b.games));
-  const deltaBeaten = a.beaten.filter((id) => !b.beaten.includes(id)).length;
-  const deltaClaims = a.daily.date === b.daily.date
-    ? a.daily.claimed.filter((id) => !b.daily.claimed.includes(id)).length
-    : a.daily.claimed.length;
-  const deltaHrK = Math.min(15, Math.max(0, a.homers - b.homers)) * 3 + Math.min(20, Math.max(0, a.strikeouts - b.strikeouts));
-  const maxAllowedGain = serverAuthoritative ? (deltaGames * 180 + deltaBeaten * 120 + deltaClaims * 50 + deltaHrK) : Infinity;
+  const rawDeltaBeaten = a.beaten.filter((id) => !b.beaten.includes(id)).length;
+  const deltaBeaten = serverAuthoritative ? Math.min(rawDeltaBeaten, deltaGames) : rawDeltaBeaten;
+  const remainingDailyClaims = Math.max(0, DAILY_MISSIONS.length - b.daily.claimed.length);
+  const rawDeltaClaims = a.daily.claimed.filter((id) => !b.daily.claimed.includes(id)).length;
+  const deltaClaims = serverAuthoritative ? Math.min(rawDeltaClaims, remainingDailyClaims) : rawDeltaClaims;
+  const deltaHrK = Math.min(deltaGames * 5, Math.max(0, a.homers - b.homers)) * 3 + Math.min(deltaGames * 9, Math.max(0, a.strikeouts - b.strikeouts));
+  const maxAllowedGain = serverAuthoritative ? (deltaGames * 100 + deltaBeaten * 100 + deltaClaims * 50 + deltaHrK) : Infinity;
 
   let points;
   let unlockedSkills;

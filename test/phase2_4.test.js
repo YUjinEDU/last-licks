@@ -4,8 +4,9 @@ import * as bot from '../js/bot.js';
 import { createPvpMatch, liveScores, pvpSnapshot, submitPvpPitch, submitPvpSwing } from '../js/pvp.js';
 import { claimDailyMission, emptyRecords, unlockedTitles } from '../js/records.js';
 import { START_MMR, seasonKey, tierFor, updateElo } from '../js/rank.js';
-import { HOMER, meet } from '../js/rules.js';
-import { batHomerScale, batSizeScale, pitchCostScale, pitchGreenScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from '../js/skills.js';
+import { HOMER, meet, pitch, stand } from '../js/rules.js';
+import { SPOTS } from '../js/field.js';
+import { SKILLS, batHomerScale, batSizeScale, isTakeConsumable, pitchCostScale, pitchGreenScale, pitchHealAmount, throwWithSkill, viewPitchWithSkill } from '../js/skills.js';
 
 test('Phase 2 skills: steel widens green & saves stamina, magic bends late, hawk reveals early, longbat widens bat', () => {
   assert.ok(pitchGreenScale('steel') > 1);
@@ -148,4 +149,58 @@ test('New pitch types, power velocity, reliever/fireball/clutch skills, daily mi
   assert.equal(claimed.next.points, 40);
   const titles = unlockedTitles(rec);
   assert.ok(titles.includes('slugger') && titles.includes('drk'));
+});
+
+test('Speedster skill (4:4 roster), take-conservation, magic fast/change break, and PvP timing/loadout guards', () => {
+  // 4 batter + 4 pitcher = 8 skills
+  const batSkills = Object.values(SKILLS).filter((s) => s.role === 'bat');
+  const pitchSkills = Object.values(SKILLS).filter((s) => s.role === 'pitch');
+  assert.equal(batSkills.length, 4);
+  assert.equal(pitchSkills.length, 4);
+  assert.equal(isTakeConsumable('hawk'), true);
+  assert.equal(isTakeConsumable('speed'), false);
+  assert.equal(isTakeConsumable('longbat'), false);
+  assert.equal(isTakeConsumable('clutch'), false);
+
+  // Magic on fastball still produces visible break in bot.seems()
+  const magicFast = throwWithSkill({ x: 0, y: 0 }, bot.MARKS[0], 1, 'magic');
+  const startPos = bot.seems(magicFast);
+  assert.notEqual(startPos.x, magicFast.x);
+
+  // Gauge-mode forkball drops downward
+  const forkLow = bot.thrownAt({ x: 0, y: -1 }, bot.MARKS[2], 1);
+  assert.equal(forkLow.ball, true);
+  assert.equal(forkLow.at.y, -2);
+  const forkHigh = bot.thrownAt({ x: 0, y: 1 }, bot.MARKS[2], 1);
+  assert.ok(forkHigh.y <= 1);
+
+  // Speedster upgrades a single hit to a double (or groundout to infield 1B)
+  const spots = stand(SPOTS, 1, 1);
+  const baseRes = pitch({ outs: 0, bases: [false, false, false], runs: 0, strikes: 0, balls: 0, batter: 1, book: [] }, { off: -0.055, x: 0, y: 0 }, { x: 0, y: 0, kind: 'fast', travel: 0.6 }, spots, { homer: HOMER, glove: 1 });
+  const spdRes = pitch({ outs: 0, bases: [false, false, false], runs: 0, strikes: 0, balls: 0, batter: 1, book: [] }, { off: -0.055, x: 0, y: 0 }, { x: 0, y: 0, kind: 'fast', travel: 0.6 }, spots, { homer: HOMER, glove: 1, speedBoost: true });
+  assert.ok(['1B', '2B', '3B'].includes(spdRes.short));
+  if (baseRes.short === '1B') assert.equal(spdRes.short, '2B');
+  else if (!['1B', '2B', '3B', 'HR'].includes(baseRes.short)) assert.equal(spdRes.short, '1B');
+
+  // Taking a ball with speed/longbat/clutch does NOT consume the batter skill in PvP
+  const m = createPvpMatch({
+    matchId: 'm_take',
+    mode: 'ranked',
+    players: [
+      { uid: 'p0', nickname: 'A', loadout: { bat: 'speed', pitch: 'bad_skill' } },
+      { uid: 'p1', nickname: 'B', loadout: { bat: 'fireball', pitch: 'reliever' } },
+    ],
+  });
+  assert.equal(m.players[0].loadout.pitch, 'steel'); // role/existence validation
+  assert.equal(m.players[1].loadout.bat, 'hawk');
+  submitPvpPitch(m, 'p1', { x: 0, y: 0, hold: bot.MARKS[0] });
+  const takeRes = submitPvpSwing(m, 'p0', { swing: null, useSkill: true });
+  assert.equal(takeRes.event.batterSkill, null);
+  assert.equal(m.skillsLeft[0].bat, 1);
+
+  // enforceTiming rejects delayed { off: 0 } after maxContactMs
+  submitPvpPitch(m, 'p1', { x: 0, y: 0, hold: bot.MARKS[0] });
+  m.pendingPitch.sentAt = performance.now() - 4000;
+  const lateCheat = submitPvpSwing(m, 'p0', { swing: { off: 0, x: 0, y: 0 }, enforceTiming: true });
+  assert.notEqual(lateCheat.event.swing.off, 0);
 });

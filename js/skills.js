@@ -1,5 +1,5 @@
-// Phase 2: Arcade baseball skills (2 batter + 2 pitcher) with custom SVG icons, thumbnails, strong effects & cosmetics.
-// Shared between client and server. All 4 skills are equally open in PvP Ranked!
+// Phase 2+: Arcade baseball skills (4 batter + 4 pitcher) with custom SVG icons, strong effects & cosmetics.
+// Shared between client and server. All 8 skills are equally open in Ranked PvP!
 import * as bot from './bot.js';
 
 export const SKILLS = {
@@ -92,6 +92,18 @@ export const SKILLS = {
       <path d="M27 16H37V27H48V37H37V48H27V37H16V27H27V16Z" fill="#4ade80" stroke="#dcfce7" stroke-width="2.5" stroke-linejoin="round"/>
     </svg>`,
   },
+  speed: {
+    id: 'speed',
+    role: 'bat',
+    cost: 140,
+    accent: '#10b981',
+    bg: 'linear-gradient(135deg, #042f2e 0%, #065f46 55%, #34d399 100%)',
+    svg: `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="32" cy="32" r="28" fill="#052321" stroke="#34d399" stroke-width="3.5"/>
+      <path d="M12 24H28M10 32H24M14 40H26" stroke="#6ee7b7" stroke-width="3" stroke-linecap="round"/>
+      <path d="M29 18L49 32L29 46L34 32L29 18Z" fill="#34d399" stroke="#ecfdf5" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>`,
+  },
 };
 
 export const COSMETICS = {
@@ -129,6 +141,9 @@ export const batHomerScale = (skillId, half = null) => {
 /** Stamina cost multiplier & heal amount for pitcher skills. */
 export const pitchCostScale = (skillId) => (skillId === 'steel' || skillId === 'reliever' ? 0 : 1);
 export const pitchHealAmount = (skillId) => (skillId === 'reliever' ? 1.0 : skillId === 'steel' ? 0.2 : 0);
+
+/** Whether a batter skill is consumed even on a taken pitch (no swing). */
+export const isTakeConsumable = (skillId) => skillId === 'hawk';
 
 /** Compute thrown pitch with optional pitcher skill ('steel' widens green; 'magic' bends 2x; 'fireball' = 165 km/h heater; 'reliever' = full stamina). */
 export function throwWithSkill({ x, y }, hold, left = 1, skillId = null, selectedKind = null, rand = Math.random) {

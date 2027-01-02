@@ -36,8 +36,12 @@ export const CHOICE = { 1: ['fast', 'slider', 'change'], 0: ['fast', 'slider', '
 const beyond = (x, y, other) => ({ ball: true, at: x > 0 && (other || !y) ? { x: 2, y } : { x, y: 2 * (y || (other ? -1 : 1)) } });
 /** Where it seems to go until it breaks. It comes from the inside to the outer cells and from the outside to the others, so never through the batter. */
 export function seems(p) {
-  const { x, y } = place(p), [dx, dy] = (ALL_KINDS[p.kind] ?? KINDS.fast).bends ?? [0, 0];
-  return p.missed || p.slip ? { x, y } : { x: x > 0 ? x - dx : x + dx, y: y + dy };
+  const { x, y } = place(p), raw = (ALL_KINDS[p.kind] ?? KINDS.fast).bends;
+  if (p.missed || p.slip) return { x, y };
+  const [dx, dy] = raw ?? (p.magic ? [1.4, 0.8] : [0, 0]);
+  // Never start a breaking pitch inside the batter's body (x <= -1.6)
+  const startX = dx < 0 ? (x < 0 ? x - dx : x + dx) : (x > 0 ? x - dx : x + dx);
+  return { x: Math.max(-1.4, startX), y: y + dy };
 }
 export const TURNS = 0.62;                                     // how much of the way it has come when everybody can see that
 /** When the player bats, the whole game slows down as the ball comes near: how much of the way it has come by then, and s of the game after s real seconds.
@@ -58,7 +62,11 @@ export function thrownAt({ x, y }, t, left = 1) {
   const speed = kmh ? Math.round(kmh[0] + (kmh[1] - kmh[0]) * (0.45 + 0.45 * left)) : 145;
   if (t > MARKS[2] + green(left)) return { x: 0, y: 0, kind: 'fast', slip: true, travel: 1, kmh: 128 };
   if (Math.abs(t - MARKS[i]) > green(left)) return { x, y, kind, travel, kmh: speed - 4, missed: true, ...beyond(x, y, t > MARKS[0]) };
-  return { x, y, kind, travel, kmh: speed, ...kind === 'fork' && beyond(x, y) };
+  if (kind === 'fork') {
+    if (y === -1) return { x, y, kind, travel, kmh: speed, ball: true, at: { x, y: -2 } };
+    return { x, y: y - 1, kind, travel, kmh: speed };
+  }
+  return { x, y, kind, travel, kmh: speed };
 }
 /**
  * Power-pitch mode: player selects the pitch `kind` first, then holds to charge velocity.

@@ -23,16 +23,17 @@ export const wrong = (bat, thrown, scale = 1) => { const { x, y } = from(bat, th
 /** What the bat does to the ball. off: seconds late (+) or early (-) against the ball crossing the plate. bat: { x, y }. */
 export function meet(off, bat, thrown, homer = HOMER, batScale = 1) {
   if (thrown.ball) homer = -1;                    // nobody hits a ball off the zone out of the park
-  const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + thrown.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
+  const p = place(thrown);
+  const { x, y } = from(bat, thrown), w = wrong(bat, thrown, batScale), turn = off * TURN + p.x * PULL, more = (d, free) => COST * Math.max(0, Math.abs(d) - free), by = Math.abs(off) + more(x, FREE.x * batScale) + more(y, FREE.y * batScale) + (thrown.ball ? 0.03 : 0);
   if (x > PATH.end * batScale + PATH.ball || Math.abs(y) > PATH.half * batScale + PATH.ball || Math.abs(off) > (thrown.ball ? MISS / 2 : w.y ? FAIR : MISS)) return { type: 'miss' };
   if (Math.abs(turn) > 45) return { type: 'foul', turn };
-  if (w.y < 0) return { type: 'ground', turn, hard: by <= HOMER };                                      // over the ball
-  if (w.y > 0) return by <= HOMER ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
-  if (w.x) return by <= HOMER ? { type: 'line', turn, feet: 215 } : off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };         // off the end or the handle
+  if (w.y < 0) return { type: 'ground', turn, hard: by <= homer };                                      // over the ball
+  if (w.y > 0) return by <= homer ? { type: 'fly', turn, feet: 250 } : { type: 'pop', turn, feet: 120 };   // under it
+  if (w.x) return by <= homer ? { type: 'line', turn, feet: 215 } : off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };         // off the end or the handle
   if (by <= homer) return { type: 'homer', turn, feet: 440 };
-  homer = Math.max(0, homer);
+  const h = Math.max(0, homer), solidSpan = Math.max(1e-4, SOLID - h);
   // Too early: on top of the ball, it stays low. Too late: under it, it goes up.
-  if (by <= SOLID) return off < 0 ? { type: 'line', turn, feet: mix(290, 215, (by - homer) / (SOLID - homer)) } : { type: 'fly', turn, feet: mix(345, 285, (by - homer) / (SOLID - homer)) };
+  if (by <= SOLID) return off < 0 ? { type: 'line', turn, feet: mix(290, 215, (by - h) / solidSpan) } : { type: 'fly', turn, feet: mix(345, 285, (by - h) / solidSpan) };
   if (by <= FAIR) return off < 0 ? { type: 'ground', turn, hard: true } : { type: 'fly', turn, feet: mix(270, 185, (by - SOLID) / (FAIR - SOLID)) };
   return off < 0 ? { type: 'ground', turn, hard: false } : { type: 'pop', turn, feet: 120 };
 }
@@ -81,7 +82,7 @@ export function after({ outs, bases, runs, ...rest }, play) {
 }
 
 /** One pitch: the half-inning before, the swing { off, x, y } (null: none), where the pitch was, where the fielders stand. */
-export function pitch(half, swing, thrown, spots, { homer, glove, batScale = 1 } = {}) {
+export function pitch(half, swing, thrown, spots, { homer, glove, batScale = 1, speedBoost = false } = {}) {
   const ball = swing ? meet(swing.off, swing, thrown, homer, batScale) : { type: thrown.ball ? 'ball' : 'looked' };
   if (ball.type === 'ball') {
     if (half.balls < 3) return { ball, half: { ...half, balls: half.balls + 1 } };
@@ -93,7 +94,13 @@ export function pitch(half, swing, thrown, spots, { homer, glove, batScale = 1 }
     if (strikes < 3) return { ball, half: { ...half, strikes } };
     return { ball, half: { ...half, strikes: 0, balls: 0, outs: half.outs + 1, batter: half.batter + 1, book: [...half.book, 'K'] }, out: true };
   }
-  const got = ball.type === 'homer' ? { spot: at(ball.turn, 300) } : field(ball, spots, glove), [code, short] = score(ball, got, half), play = readEvent(code);
+  let got = ball.type === 'homer' ? { spot: at(ball.turn, 300) } : field(ball, spots, glove);
+  // Speedster skill: beats out grounders for an infield single and takes an extra base on hits (1B->2B, 2B->3B).
+  if (speedBoost && ball.type !== 'homer') {
+    if (got.bases) got = { ...got, bases: Math.min(3, got.bases + 1) };
+    else if (ball.type === 'ground' && !got.caught) got = { ...got, bases: 1 };
+  }
+  const [code, short] = score(ball, got, half), play = readEvent(code);
   if (!play.ok) throw new Error(code);
   return { ball, code, short, play: { ...play, spot: got.spot, needs: [1, 2, 3].filter((b) => half.bases[b - 1]) }, half: { ...after(half, play), batter: half.batter + 1, book: [...half.book, short] } };
 }

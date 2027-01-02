@@ -30,8 +30,12 @@ function makeRoomCode() {
 }
 
 function send(ws, msg) {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === 1) {
+    try { ws.send(JSON.stringify(msg)); } catch {}
+  }
 }
+
+const MAX_WS_CONNECTIONS = 1000;
 
 export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
   const defaultPitchTimeoutMs = timers.pitchTimeoutMs ?? PVP_PITCH_TIMEOUT_MS;
@@ -259,7 +263,14 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
       const coin = crypto.randomInt(2);
       [batFirstUid, pitchFirstUid] = coin === 0 ? [prep.hostUid, prep.guestUid] : [prep.guestUid, prep.hostUid];
     }
-    await launchMatch(batFirstUid, pitchFirstUid, prep.mode, prep.rules);
+    const match = await launchMatch(batFirstUid, pitchFirstUid, prep.mode, prep.rules);
+    if (!match) {
+      for (const p of prep.players) {
+        const c = clients.get(p.uid);
+        if (c && c.ws.readyState === 1) send(c.ws, { type: 'prep_cancelled', prepId: prep.prepId, reason: 'opponent_left' });
+      }
+      scheduleOnlineBroadcast();
+    }
   }
 
   async function openPrepRoom(hostUid, guestUid, mode) {
@@ -339,119 +350,73 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
     clearGraceTimers(entry);
     matches.delete(match.matchId);
 
-    for (const p of match.players) {
-      const c = clients.get(p.uid);
-      if (c && c.matchId === match.matchId) {
-        c.matchId = null;
-        if (c.ws.readyState !== 1) clients.delete(p.uid);
-      }
-    }
-
     const wIdx = match.winnerIndex;
     const lIdx = wIdx === 0 ? 1 : 0;
     const winner = match.players[wIdx];
     const loser = match.players[lIdx];
+    const uids = match.players.map((p) => p.uid);
+    for (const uid of uids) launching.add(uid);
     let eloResult = null;
 
-    if (winner && loser) {
-      try {
-        const curSeason = seasonKey();
-        const wBonus = match.pitchNum > 0 ? 30 : 0;
-        const lBonus = match.pitchNum > 0 ? 10 : 0;
+    try {
+      for (const p of match.players) {
+        const c = clients.get(p.uid);
+        if (c && c.matchId === match.matchId) {
+          c.matchId = null;
+          c.lastQueueAt = 0;
+          if (c.ws.readyState !== 1) clients.delete(p.uid);
+        }
+      }
 
-        let savedW, savedL;
-        if (match.mode === 'ranked') {
-          const [wInit, lInit] = await Promise.all([store.getOrCreateUser(winner.uid), store.getOrCreateUser(loser.uid)]);
-          const wRk0 = seasonRankedOf(wInit);
-          const lRk0 = seasonRankedOf(lInit);
-          const upd = updateElo(wRk0.mmr, lRk0.mmr, wRk0.wins + wRk0.losses, lRk0.wins + lRk0.losses);
-
-          savedW = await store.updateUser(winner.uid, (ex) => {
-            const rk = seasonRankedOf(ex);
-            return {
-              records: {
-                ...ex.records,
-                points: (ex.records.points || 0) + wBonus,
-                ranked: { mmr: upd.winner, wins: rk.wins + 1, losses: rk.losses, season: curSeason },
-              },
-            };
-          });
-          savedL = await store.updateUser(loser.uid, (ex) => {
-            const rk = seasonRankedOf(ex);
-            return {
-              records: {
-                ...ex.records,
-                points: (ex.records.points || 0) + lBonus,
-                ranked: { mmr: upd.loser, wins: rk.wins, losses: rk.losses + 1, season: curSeason },
-              },
-            };
-          });
-
-          eloResult = {
+      if (winner && loser && match.pitchNum > 0) {
+        try {
+          const curSeason = seasonKey();
+          const wBonus = 30;
+          const lBonus = 10;
+          const historyItem = {
+            matchId: match.matchId,
+            mode: match.mode,
+            uids: [match.players[0].uid, match.players[1].uid],
+            players: [
+              { uid: match.players[0].uid, nickname: match.players[0].nickname, score: match.scores[0] },
+              { uid: match.players[1].uid, nickname: match.players[1].nickname, score: match.scores[1] },
+            ],
             winnerUid: winner.uid,
-            loserUid: loser.uid,
-            winnerMmr: upd.winner,
-            loserMmr: upd.loser,
-            gain: upd.gain,
-            loss: upd.loss,
-            winnerTier: tierFor(upd.winner).id,
-            loserTier: tierFor(upd.loser).id,
+            endReason: match.endReason,
+            endedAt: Date.now(),
           };
 
-          await Promise.all([
-            store.recordRankedStanding({
+          let savedW, savedL;
+          if (match.mode === 'ranked') {
+            const committed = await store.commitRankedMatch({
               season: curSeason,
-              entry: {
-                uid: savedW.uid,
-                nickname: savedW.nickname,
-                mmr: savedW.records.ranked.mmr,
-                tier: tierFor(savedW.records.ranked.mmr).id,
-                wins: savedW.records.ranked.wins,
-                losses: savedW.records.ranked.losses,
-                updatedAt: Date.now(),
-              },
-            }),
-            store.recordRankedStanding({
-              season: curSeason,
-              entry: {
-                uid: savedL.uid,
-                nickname: savedL.nickname,
-                mmr: savedL.records.ranked.mmr,
-                tier: tierFor(savedL.records.ranked.mmr).id,
-                wins: savedL.records.ranked.wins,
-                losses: savedL.records.ranked.losses,
-                updatedAt: Date.now(),
-              },
-            }),
-          ]);
-        } else {
-          [savedW, savedL] = await Promise.all([
-            store.updateUser(winner.uid, (ex) => ({ records: { ...ex.records, points: (ex.records.points || 0) + wBonus } })),
-            store.updateUser(loser.uid, (ex) => ({ records: { ...ex.records, points: (ex.records.points || 0) + lBonus } })),
-          ]);
+              winnerUid: winner.uid,
+              loserUid: loser.uid,
+              winnerBonus: wBonus,
+              loserBonus: lBonus,
+              historyItem,
+            });
+            savedW = committed.savedW;
+            savedL = committed.savedL;
+            eloResult = committed.eloResult;
+          } else {
+            [savedW, savedL] = await Promise.all([
+              store.updateUser(winner.uid, (ex) => ({ records: { ...ex.records, points: (ex.records.points || 0) + wBonus } })),
+              store.updateUser(loser.uid, (ex) => ({ records: { ...ex.records, points: (ex.records.points || 0) + lBonus } })),
+            ]);
+            await store.recordMatchHistory({ ...historyItem, elo: null }).catch(() => {});
+          }
+          applyUserMeta(clients.get(winner.uid), savedW);
+          applyUserMeta(clients.get(loser.uid), savedL);
+        } catch (e) {
+          console.error('[ws finalize store]', e);
         }
-        applyUserMeta(clients.get(winner.uid), savedW);
-        applyUserMeta(clients.get(loser.uid), savedL);
-
-        await store.recordMatchHistory({
-          matchId: match.matchId,
-          mode: match.mode,
-          uids: [match.players[0].uid, match.players[1].uid],
-          players: [
-            { uid: match.players[0].uid, nickname: match.players[0].nickname, score: match.scores[0] },
-            { uid: match.players[1].uid, nickname: match.players[1].nickname, score: match.scores[1] },
-          ],
-          winnerUid: winner.uid,
-          endReason: match.endReason,
-          elo: eloResult,
-          endedAt: Date.now(),
-        }).catch(() => {});
-      } catch (e) {
-        console.error('[ws finalize store]', e);
       }
+    } finally {
+      for (const uid of uids) launching.delete(uid);
     }
 
-    broadcastMatch(match, 'match_end', { elo: eloResult });
+    broadcastMatch(match, 'match_end', { elo: eloResult, voided: match.pitchNum === 0 });
     scheduleOnlineBroadcast();
   }
 
@@ -609,19 +574,22 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           matched.add(entryB.uid);
           rankedQueue.delete(entryA.uid);
           rankedQueue.delete(entryB.uid);
-          openPrepRoom(entryA.uid, entryB.uid, 'ranked').then((prep) => {
-            if (!prep) {
-              // Re-queue surviving player(s) if prep creation aborted mid-await
-              for (const q of [entryA, entryB]) {
-                const c = clients.get(q.uid);
-                if (c && c.ws.readyState === 1 && clientStatus(c) === 'lobby') {
-                  rankedQueue.set(q.uid, q);
-                  send(c.ws, { type: 'queue_joined', size: rankedQueue.size });
-                }
+          const requeueIfStillWaiting = () => {
+            for (const q of [entryA, entryB]) {
+              const c = clients.get(q.uid);
+              if (c && c.ws.readyState === 1 && clientStatus(c) === 'lobby' && c.queueGen === q.gen) {
+                rankedQueue.set(q.uid, q);
+                send(c.ws, { type: 'queue_joined', size: rankedQueue.size });
               }
-              scheduleOnlineBroadcast();
             }
-          }).catch((e) => console.error('[ws matchmake]', e));
+            scheduleOnlineBroadcast();
+          };
+          openPrepRoom(entryA.uid, entryB.uid, 'ranked').then((prep) => {
+            if (!prep) requeueIfStillWaiting();
+          }).catch((e) => {
+            console.error('[ws matchmake]', e);
+            requeueIfStillWaiting();
+          });
           break;
         }
       }
@@ -634,9 +602,19 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
   // Keepalive ping/pong & stale room pruning
   const heartbeatInterval = setInterval(() => {
     const nowMs = Date.now();
+    let prunedRoom = false;
     for (const [code, room] of waitingRooms.entries()) {
-      if (nowMs - room.createdAt > 30 * 60 * 1000) waitingRooms.delete(code);
+      if (nowMs - room.createdAt > 30 * 60 * 1000) {
+        waitingRooms.delete(code);
+        const host = clients.get(room.hostUid);
+        if (host && host.roomCode === code) {
+          host.roomCode = null;
+          send(host.ws, { type: 'room_left' });
+        }
+        prunedRoom = true;
+      }
     }
+    if (prunedRoom) scheduleOnlineBroadcast();
     for (const ws of wss.clients) {
       if (ws.isAlive === false) {
         try { ws.terminate(); } catch {}
@@ -655,8 +633,13 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         socket.destroy();
         return;
       }
+      if (wss.clients.size >= MAX_WS_CONNECTIONS) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const token = url.searchParams.get('token');
-      const identity = await auth.verifyToken(token);
+      const identity = await auth.verifyToken(token, { checkRevoked: true });
       if (!identity) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
@@ -699,6 +682,16 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
     };
     clients.set(uid, client);
 
+    // Clear disconnect grace timer synchronously on authenticated reconnect so slow Firestore cannot trigger forfeit.
+    if (client.matchId && matches.has(client.matchId)) {
+      const entry = matches.get(client.matchId);
+      const gt = entry.graceTimers.get(uid);
+      if (gt) {
+        clearTimeout(gt);
+        entry.graceTimers.delete(uid);
+      }
+    }
+
     store.getOrCreateUser(uid, { isGuest }).then((user) => {
       if (clients.get(uid)?.ws !== ws) return;
       applyUserMeta(client, user);
@@ -739,7 +732,12 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           if (p.uid !== uid) send(clients.get(p.uid)?.ws, { type: 'opponent_reconnected' });
         }
       }
-    }).catch((e) => console.error('[ws hello]', e));
+    }).catch((e) => {
+      console.error('[ws hello]', e);
+      if (clients.get(uid)?.ws === ws) {
+        try { ws.close(1011, 'server_error'); } catch {}
+      }
+    });
 
     ws.on('message', async (raw) => {
       ws.isAlive = true;
@@ -751,6 +749,9 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         if (msg.type === 'ping') return send(ws, { type: 'pong', t: Date.now() });
 
         if (msg.type === 'online_list') {
+          const nowMs = Date.now();
+          if (nowMs - (client.lastOnlineListAt ?? 0) < 500) return;
+          client.lastOnlineListAt = nowMs;
           return send(ws, { type: 'online_users', users: onlineUsersList() });
         }
 
@@ -807,6 +808,9 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         }
 
         if (msg.type === 'challenge_send') {
+          const nowMs = Date.now();
+          if (nowMs - (client.lastChallengeAt ?? 0) < 1500) return;
+          client.lastChallengeAt = nowMs;
           const toUid = String(msg.toUid || '').trim();
           if (!toUid || toUid === uid) return send(ws, { type: 'error', code: 'invalid_target' });
           if (launching.has(uid) || clientStatus(client) !== 'lobby') {
@@ -895,6 +899,9 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
         }
 
         if (msg.type === 'room_create') {
+          const nowMs = Date.now();
+          if (nowMs - (client.lastRoomAt ?? 0) < 800) return;
+          client.lastRoomAt = nowMs;
           if (launching.has(uid) || (client.matchId && matches.has(client.matchId)) || (client.prepId && prepRooms.has(client.prepId))) {
             return send(ws, { type: 'error', code: 'already_in_match' });
           }
@@ -939,13 +946,23 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           waitingRooms.delete(code);
           cancelChallengesInvolving(uid, 'busy');
           if (client.roomCode) { waitingRooms.delete(client.roomCode); client.roomCode = null; }
-          const prep = await openPrepRoom(room.hostUid, uid, 'friendly');
-          if (!prep) send(ws, { type: 'error', code: 'room_not_found' });
+          const prep = await openPrepRoom(room.hostUid, uid, 'friendly').catch((e) => { console.error('[ws room_join]', e); return null; });
+          if (!prep) {
+            // Restore host room if host is still free in lobby
+            const hNow = clients.get(room.hostUid);
+            if (hNow && hNow.ws.readyState === 1 && hNow.roomCode === code && !hNow.prepId && !hNow.matchId) {
+              waitingRooms.set(code, room);
+            }
+            send(ws, { type: 'error', code: 'room_not_found' });
+          }
           return;
         }
 
         if (msg.type === 'queue_join') {
           if (isGuest) return send(ws, { type: 'error', code: 'login_required' });
+          const nowMs = Date.now();
+          if (nowMs - (client.lastQueueAt ?? 0) < 350) return;
+          client.lastQueueAt = nowMs;
           if (launching.has(uid) || (client.matchId && matches.has(client.matchId)) || (client.prepId && prepRooms.has(client.prepId))) {
             return send(ws, { type: 'error', code: 'already_in_match' });
           }
@@ -956,8 +973,9 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
           const gen = (client.queueGen = (client.queueGen ?? 0) + 1);
           const freshUser = await store.getOrCreateUser(uid);
           if (clients.get(uid)?.ws !== ws || ws.readyState !== 1 || client.queueGen !== gen || launching.has(uid) || clientStatus(client) !== 'lobby') return;
+          cancelChallengesInvolving(uid, 'busy');
           applyUserMeta(client, freshUser);
-          rankedQueue.set(uid, { uid, mmr: seasonMmrOf(freshUser), joinedAt: Date.now() });
+          rankedQueue.set(uid, { uid, mmr: seasonMmrOf(freshUser), joinedAt: Date.now(), gen });
           send(ws, { type: 'queue_joined', size: rankedQueue.size });
           scheduleOnlineBroadcast();
           tryMatchmake();
@@ -973,13 +991,26 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
 
         if (msg.type === 'pvp_pitch' && client.matchId) {
           const entry = matches.get(client.matchId);
-          if (entry) handlePitch(entry, uid, msg);
+          if (entry) {
+            handlePitch(entry, uid, {
+              x: msg.x,
+              y: msg.y,
+              hold: msg.hold,
+              useSkill: !!msg.useSkill,
+              kind: msg.kind ?? null,
+            });
+          }
           return;
         }
 
         if (msg.type === 'pvp_swing' && client.matchId) {
           const entry = matches.get(client.matchId);
-          if (entry) handleSwing(entry, uid, msg);
+          if (entry) {
+            handleSwing(entry, uid, {
+              swing: msg.swing ?? null,
+              useSkill: !!msg.useSkill,
+            });
+          }
           return;
         }
 
@@ -1037,6 +1068,33 @@ export function attachPvpWs(httpServer, { auth, store, timers = {} } = {}) {
 
   return {
     wss,
+    purgeUser(uid) {
+      rankedQueue.delete(uid);
+      cancelChallengesInvolving(uid, 'disconnected');
+      const client = clients.get(uid);
+      if (client) {
+        if (client.roomCode) { waitingRooms.delete(client.roomCode); client.roomCode = null; }
+        if (client.prepId && prepRooms.has(client.prepId)) {
+          cancelPrepRoom(client.prepId, { leavingUid: uid, reason: 'opponent_left' });
+        }
+        if (client.matchId && matches.has(client.matchId)) {
+          const entry = matches.get(client.matchId);
+          if (entry.match.phase !== 'finished') {
+            const idx = entry.match.players.findIndex((p) => p.uid === uid);
+            if (idx >= 0) {
+              entry.match.scores = liveScores(entry.match);
+              entry.match.winnerIndex = idx === 0 ? 1 : 0;
+              entry.match.endReason = 'forfeit';
+              entry.match.phase = 'finished';
+              finalizeMatch(entry).catch((e) => console.error('[ws purge]', e));
+            }
+          }
+        }
+        clients.delete(uid);
+        try { client.ws.close(4001, 'account_deleted'); } catch {}
+      }
+      scheduleOnlineBroadcast();
+    },
     close() {
       clearInterval(queueInterval);
       clearInterval(heartbeatInterval);

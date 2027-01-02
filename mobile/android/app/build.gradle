@@ -32,6 +32,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release
+            } else {
+                logger.warn("ANDROID_KEYSTORE_PATH not set: release artifact will be unsigned")
             }
         }
     }

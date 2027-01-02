@@ -101,15 +101,29 @@ async function initFirebase() {
     const auth = getAuth(app);
     state.fbAuth = { auth, signInWithPopup, signOut };
     state.fbGoogleProvider = new GoogleAuthProvider();
+    let tokenSeq = 0;
     onIdTokenChanged(auth, async (fbUser) => {
+      const mySeq = ++tokenSeq;
       if (!fbUser) { saveSession(null, null); return; }
-      const token = await fbUser.getIdToken();
+      let token;
+      try {
+        token = await fbUser.getIdToken();
+      } catch {
+        return;
+      }
+      if (mySeq !== tokenSeq) return;
       state.token = token;
       try {
         const { user } = await api('/api/me');
-        saveSession(token, user);
+        if (mySeq === tokenSeq) saveSession(token, user);
       } catch {
-        saveSession(token, { uid: fbUser.uid, nickname: fbUser.displayName || 'Player', isGuest: fbUser.isAnonymous });
+        if (mySeq !== tokenSeq) return;
+        // Preserve existing cached user (including records) if /api/me transiently fails
+        if (state.user?.uid === fbUser.uid) {
+          saveSession(token, state.user);
+        } else {
+          saveSession(token, { uid: fbUser.uid, nickname: fbUser.displayName || 'Player', isGuest: fbUser.isAnonymous });
+        }
       }
     });
   } catch {
@@ -155,10 +169,26 @@ export async function initNet() {
   return getState();
 }
 
+export async function refreshMe() {
+  if (!state.online || !state.token) return null;
+  try {
+    const { user } = await api('/api/me');
+    if (user) saveSession(state.token, user);
+    return user;
+  } catch (e) {
+    if (e.status === 401) saveSession(null, null);
+    return null;
+  }
+}
+
 export async function signIn({ nickname } = {}) {
   if (!state.online) throw new Error('offline');
+  const isNative = !!globalThis.Capacitor?.isNativePlatform?.();
   // Native Capacitor Android Google Sign-In bridge (avoids WebView disallowed_useragent popup block)
-  const nativeAuth = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+  const nativeAuth = isNative && globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
+  if (state.authMode === 'firebase' && isNative && !nativeAuth) {
+    throw new Error('native_auth_missing');
+  }
   if (state.authMode === 'firebase' && nativeAuth) {
     await nativeAuth.signInWithGoogle();
     const { token } = await nativeAuth.getIdToken();

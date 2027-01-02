@@ -32,7 +32,11 @@ window.LAST_LICKS_CONFIG = {
 };
 </script>
 <script type="module" src="js/main.js"></script>`;
-html = html.replace('<script type="module" src="js/main.js"></script>', inject);
+const targetTag = '<script type="module" src="js/main.js"></script>';
+if (!html.includes(targetTag)) {
+  throw new Error(`[mobile] failed to locate ${targetTag} in index.html for config injection`);
+}
+html = html.replace(targetTag, inject);
 fs.writeFileSync(indexPath, html, 'utf8');
 
 console.log('[mobile] synced web assets into mobile/www');

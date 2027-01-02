@@ -2,9 +2,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { emptyRecords, sanitizeRecords } from '../../js/records.js';
-import { seasonKey } from '../../js/rank.js';
+import { START_MMR, seasonKey, tierFor, updateElo } from '../../js/rank.js';
 import { utcDayKey } from '../../js/rng.js';
 import { defaultNickname } from './nickname.js';
+
+const SESSION_TTL_MS = 60 * 60 * 1000;
+
+function seasonRankedOf(user, curSeason = seasonKey()) {
+  const rk = user?.records?.ranked;
+  return rk && rk.season === curSeason ? rk : { mmr: START_MMR, wins: 0, losses: 0, season: curSeason };
+}
 
 /** ISO week key in UTC, e.g. "2026-W53". */
 export function weekKey(date = new Date()) {
@@ -27,7 +34,7 @@ export function compareEntries(mode, a, b) {
 export async function createStore({ mode = 'memory', filePath = null } = {}) {
   if (mode === 'firestore') {
     const { initializeApp, getApps, applicationDefault } = await import('firebase-admin/app');
-    const { getFirestore } = await import('firebase-admin/firestore');
+    const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
     if (!getApps().length) {
       initializeApp({
         credential: applicationDefault(),
@@ -35,24 +42,29 @@ export async function createStore({ mode = 'memory', filePath = null } = {}) {
       });
     }
     const db = getFirestore();
-    return createFirestoreStore(db);
+    return createFirestoreStore(db, Timestamp);
   }
   return createLocalStore(mode === 'file' ? filePath : null);
 }
 
 function createLocalStore(filePath) {
   const state = {
-    users: {},
-    sessions: {},
-    leaderboards: {}, // key: `${mode}:${period}` -> { [uid]: entry }
+    users: Object.create(null),
+    sessions: Object.create(null),
+    leaderboards: Object.create(null), // key: `${mode}:${period}` -> { [uid]: entry }
     history: [], // recent PvP match records
   };
 
   if (filePath && fs.existsSync(filePath)) {
     try {
       const loaded = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      if (loaded.users) state.users = loaded.users;
-      if (loaded.leaderboards) state.leaderboards = loaded.leaderboards;
+      if (loaded.users && typeof loaded.users === 'object') state.users = Object.assign(Object.create(null), loaded.users);
+      if (loaded.leaderboards && typeof loaded.leaderboards === 'object') {
+        state.leaderboards = Object.create(null);
+        for (const [k, v] of Object.entries(loaded.leaderboards)) {
+          if (v && typeof v === 'object') state.leaderboards[k] = Object.assign(Object.create(null), v);
+        }
+      }
       if (Array.isArray(loaded.history)) state.history = loaded.history;
     } catch {
       // Ignore corrupt local dev cache and start fresh
@@ -62,7 +74,9 @@ function createLocalStore(filePath) {
   const persist = () => {
     if (!filePath) return;
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify({ users: state.users, leaderboards: state.leaderboards, history: state.history.slice(-200) }, null, 2));
+    const tmp = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ users: state.users, leaderboards: state.leaderboards, history: state.history.slice(-200) }, null, 2));
+    fs.renameSync(tmp, filePath);
   };
 
   return {
@@ -130,7 +144,7 @@ function createLocalStore(filePath) {
     },
     async recordScore({ mode, period, entry }) {
       const key = `${mode}:${period}`;
-      state.leaderboards[key] ??= {};
+      state.leaderboards[key] ??= Object.create(null);
       const prev = state.leaderboards[key][entry.uid];
       if (!prev || compareEntries(mode, entry, prev) < 0) {
         state.leaderboards[key][entry.uid] = structuredClone(entry);
@@ -155,10 +169,64 @@ function createLocalStore(filePath) {
     },
     async recordRankedStanding({ season, entry }) {
       const key = `ranked:${season}`;
-      state.leaderboards[key] ??= {};
+      state.leaderboards[key] ??= Object.create(null);
       state.leaderboards[key][entry.uid] = structuredClone(entry);
       persist();
       return structuredClone(entry);
+    },
+    async commitRankedMatch({ season, winnerUid, loserUid, winnerBonus = 0, loserBonus = 0, historyItem = null }) {
+      const wInit = await this.getOrCreateUser(winnerUid);
+      const lInit = await this.getOrCreateUser(loserUid);
+      const wRk = seasonRankedOf(wInit, season);
+      const lRk = seasonRankedOf(lInit, season);
+      const upd = updateElo(wRk.mmr, lRk.mmr, wRk.wins + wRk.losses, lRk.wins + lRk.losses);
+      const now = Date.now();
+      const savedW = {
+        ...wInit,
+        records: sanitizeRecords({
+          ...wInit.records,
+          points: (wInit.records.points || 0) + winnerBonus,
+          ranked: { mmr: upd.winner, wins: wRk.wins + 1, losses: wRk.losses, season },
+        }),
+        updatedAt: now,
+      };
+      const savedL = {
+        ...lInit,
+        records: sanitizeRecords({
+          ...lInit.records,
+          points: (lInit.records.points || 0) + loserBonus,
+          ranked: { mmr: upd.loser, wins: lRk.wins, losses: lRk.losses + 1, season },
+        }),
+        updatedAt: now,
+      };
+      state.users[winnerUid] = savedW;
+      state.users[loserUid] = savedL;
+      const eloResult = {
+        winnerUid,
+        loserUid,
+        winnerMmr: savedW.records.ranked.mmr,
+        loserMmr: savedL.records.ranked.mmr,
+        gain: upd.gain,
+        loss: upd.loss,
+        winnerTier: tierFor(savedW.records.ranked.mmr).id,
+        loserTier: tierFor(savedL.records.ranked.mmr).id,
+      };
+      const key = `ranked:${season}`;
+      state.leaderboards[key] ??= Object.create(null);
+      state.leaderboards[key][winnerUid] = {
+        uid: savedW.uid, nickname: savedW.nickname, mmr: savedW.records.ranked.mmr,
+        tier: eloResult.winnerTier, wins: savedW.records.ranked.wins, losses: savedW.records.ranked.losses, updatedAt: now,
+      };
+      state.leaderboards[key][loserUid] = {
+        uid: savedL.uid, nickname: savedL.nickname, mmr: savedL.records.ranked.mmr,
+        tier: eloResult.loserTier, wins: savedL.records.ranked.wins, losses: savedL.records.ranked.losses, updatedAt: now,
+      };
+      if (historyItem) {
+        state.history.push(structuredClone({ ...historyItem, elo: eloResult, endedAt: now }));
+        if (state.history.length > 300) state.history.splice(0, state.history.length - 300);
+      }
+      persist();
+      return { savedW: structuredClone(savedW), savedL: structuredClone(savedL), eloResult };
     },
     async recordMatchHistory(item) {
       state.history.push(structuredClone(item));
@@ -176,7 +244,7 @@ function createLocalStore(filePath) {
   };
 }
 
-function createFirestoreStore(db) {
+function createFirestoreStore(db, Timestamp) {
   const usersCol = db.collection('users');
   const sessionsCol = db.collection('challenge_sessions');
   const historyCol = db.collection('match_history');
@@ -200,8 +268,16 @@ function createFirestoreStore(db) {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      await ref.set(doc);
-      return doc;
+      try {
+        await ref.create(doc);
+        return doc;
+      } catch (err) {
+        if (err?.code === 6 || /ALREADY_EXISTS/i.test(String(err?.message || ''))) {
+          const existing = await ref.get();
+          if (existing.exists) return existing.data();
+        }
+        throw err;
+      }
     },
     async updateUser(uid, patchOrFn) {
       const ref = usersCol.doc(uid);
@@ -256,11 +332,17 @@ function createFirestoreStore(db) {
         boardCol('pitch', periodWeek).doc(uid).delete().catch(() => {}),
         boardCol('pitch', periodDay).doc(uid).delete().catch(() => {}),
       ]);
-      const sessSnap = await sessionsCol.where('uid', '==', uid).limit(50).get().catch(() => null);
-      if (sessSnap) await Promise.all(sessSnap.docs.map((d) => d.ref.delete().catch(() => {})));
+      for (let i = 0; i < 5; i++) {
+        const sessSnap = await sessionsCol.where('uid', '==', uid).limit(50).get().catch(() => null);
+        if (!sessSnap || sessSnap.empty) break;
+        await Promise.all(sessSnap.docs.map((d) => d.ref.delete().catch(() => {})));
+        if (sessSnap.size < 50) break;
+      }
     },
     async createSession(session) {
-      await sessionsCol.doc(session.sessionId).set({ ...session, expiresAt: Date.now() + 2 * 60 * 60 * 1000 });
+      const expMs = Date.now() + SESSION_TTL_MS;
+      const expiresAt = Timestamp ? Timestamp.fromMillis(expMs) : expMs;
+      await sessionsCol.doc(session.sessionId).set({ ...session, expiresAt });
       return session;
     },
     async consumeSession(sessionId, uid) {
@@ -302,6 +384,67 @@ function createFirestoreStore(db) {
       await boardCol('ranked', season).doc(entry.uid).set(entry);
       return entry;
     },
+    async commitRankedMatch({ season, winnerUid, loserUid, winnerBonus = 0, loserBonus = 0, historyItem = null }) {
+      const wRef = usersCol.doc(winnerUid);
+      const lRef = usersCol.doc(loserUid);
+      const wBoardRef = boardCol('ranked', season).doc(winnerUid);
+      const lBoardRef = boardCol('ranked', season).doc(loserUid);
+      return db.runTransaction(async (tx) => {
+        const [wSnap, lSnap] = await Promise.all([tx.get(wRef), tx.get(lRef)]);
+        const now = Date.now();
+        const mkDoc = (uid) => ({
+          uid, nickname: defaultNickname(uid), isGuest: false,
+          records: emptyRecords(), createdAt: now, updatedAt: now,
+        });
+        const wInit = wSnap.exists ? wSnap.data() : mkDoc(winnerUid);
+        const lInit = lSnap.exists ? lSnap.data() : mkDoc(loserUid);
+        const wRk = seasonRankedOf(wInit, season);
+        const lRk = seasonRankedOf(lInit, season);
+        const upd = updateElo(wRk.mmr, lRk.mmr, wRk.wins + wRk.losses, lRk.wins + lRk.losses);
+        const savedW = {
+          ...wInit,
+          records: sanitizeRecords({
+            ...wInit.records,
+            points: (wInit.records?.points || 0) + winnerBonus,
+            ranked: { mmr: upd.winner, wins: wRk.wins + 1, losses: wRk.losses, season },
+          }),
+          updatedAt: now,
+        };
+        const savedL = {
+          ...lInit,
+          records: sanitizeRecords({
+            ...lInit.records,
+            points: (lInit.records?.points || 0) + loserBonus,
+            ranked: { mmr: upd.loser, wins: lRk.wins, losses: lRk.losses + 1, season },
+          }),
+          updatedAt: now,
+        };
+        const eloResult = {
+          winnerUid,
+          loserUid,
+          winnerMmr: savedW.records.ranked.mmr,
+          loserMmr: savedL.records.ranked.mmr,
+          gain: upd.gain,
+          loss: upd.loss,
+          winnerTier: tierFor(savedW.records.ranked.mmr).id,
+          loserTier: tierFor(savedL.records.ranked.mmr).id,
+        };
+        tx.set(wRef, savedW);
+        tx.set(lRef, savedL);
+        tx.set(wBoardRef, {
+          uid: savedW.uid, nickname: savedW.nickname, mmr: savedW.records.ranked.mmr,
+          tier: eloResult.winnerTier, wins: savedW.records.ranked.wins, losses: savedW.records.ranked.losses, updatedAt: now,
+        });
+        tx.set(lBoardRef, {
+          uid: savedL.uid, nickname: savedL.nickname, mmr: savedL.records.ranked.mmr,
+          tier: eloResult.loserTier, wins: savedL.records.ranked.wins, losses: savedL.records.ranked.losses, updatedAt: now,
+        });
+        if (historyItem?.matchId) {
+          tx.set(historyCol.doc(historyItem.matchId), { ...historyItem, elo: eloResult, endedAt: now });
+        }
+        return { savedW, savedL, eloResult };
+      });
+    },
     async recordMatchHistory(item) {
       await historyCol.doc(item.matchId).set(item);
       return item;
@@ -314,13 +457,16 @@ function createFirestoreStore(db) {
           .limit(limit)
           .get();
         return snap.docs.map((d) => d.data());
-      } catch {
-        // Fallback while composite index is building
-        const snap = await historyCol.where('uids', 'array-contains', uid).limit(limit * 3).get();
-        return snap.docs
-          .map((d) => d.data())
-          .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-          .slice(0, limit);
+      } catch (err) {
+        if (err?.code === 9) {
+          // Fallback only while composite index is building (FAILED_PRECONDITION)
+          const snap = await historyCol.where('uids', 'array-contains', uid).limit(limit * 3).get();
+          return snap.docs
+            .map((d) => d.data())
+            .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+            .slice(0, limit);
+        }
+        throw err;
       }
     },
   };

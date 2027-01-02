@@ -47,13 +47,19 @@ export function isConnected() {
   return !!(ws && ws.readyState === WebSocket.OPEN);
 }
 
-export function connectPvp() {
+function emit(msg) {
+  for (const fn of handlers) {
+    try { fn(msg); } catch (e) { console.error('[pvpClient handler]', e); }
+  }
+}
+
+export function connectPvp({ forceRefresh = false } = {}) {
   if (ws && ws.readyState === WebSocket.OPEN) return Promise.resolve(ws);
   if (connectPromise) return connectPromise;
 
   const mySeq = ++connectSeq;
   const p = (async () => {
-    const token = (await net.refreshToken()) || net.getToken();
+    const token = (await net.refreshToken(forceRefresh)) || net.getToken();
     if (connectSeq !== mySeq) throw new Error('ws_aborted');
     if (!token) throw new Error('login_required');
 
@@ -66,8 +72,24 @@ export function connectPvp() {
       sock._intentional = false;
       ws = sock;
       let settled = false;
+      let emittedClose = false;
+      const notifyClose = (code) => {
+        if (emittedClose) return;
+        emittedClose = true;
+        emit({ type: 'ws_closed', intentional: !!sock._intentional, code: code ?? 0 });
+      };
+      const connectTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          if (ws === sock) { ws = null; stopPing(); }
+          try { sock.close(); } catch {}
+          reject(new Error('ws_timeout'));
+          notifyClose(0);
+        }
+      }, 8000);
 
       sock.onopen = () => {
+        clearTimeout(connectTimer);
         if (ws !== sock || connectSeq !== mySeq) { sock._intentional = true; try { sock.close(); } catch {} return; }
         settled = true;
         startPing(sock);
@@ -75,9 +97,12 @@ export function connectPvp() {
       };
       sock.onerror = () => {
         if (!settled) {
+          clearTimeout(connectTimer);
           settled = true;
-          if (ws === sock) { ws = null; stopPing(); }
+          const wasCurrent = ws === sock;
+          if (wasCurrent) { ws = null; stopPing(); }
           reject(new Error('ws_connect_failed'));
+          if (wasCurrent) notifyClose(0);
         }
       };
       sock.onmessage = (ev) => {
@@ -85,9 +110,10 @@ export function connectPvp() {
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.type === 'pong') return;
-        for (const fn of handlers) fn(msg);
+        emit(msg);
       };
       sock.onclose = (ev) => {
+        clearTimeout(connectTimer);
         const isCurrent = ws === sock;
         if (isCurrent) {
           ws = null;
@@ -97,10 +123,8 @@ export function connectPvp() {
           settled = true;
           reject(new Error('ws_closed'));
         }
-        // Only notify when this was the active socket (never let an old replaced socket clobber a newer active one)
-        if (isCurrent || (ws === null && sock._intentional)) {
-          for (const fn of handlers) fn({ type: 'ws_closed', intentional: !!sock._intentional, code: ev?.code ?? 0 });
-        }
+        // Only notify when this was the active socket (never let a replaced socket clobber a newer one)
+        if (isCurrent) notifyClose(ev?.code ?? 0);
       };
     });
   })().finally(() => {
