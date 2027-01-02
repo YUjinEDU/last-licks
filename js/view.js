@@ -427,7 +427,7 @@ function gauge({ t, row, left, greenScale = 1, activeSkill = null, selectedKind 
     g.lineCap = 'round';
     if (t) line(0, Math.min(FULL, t), 9, '#fff');
     const power = Math.min(1, Math.max(0, (t - TAP) / (FULL - TAP)));
-    const liveKmh = activeSkill === 'fireball' ? 165 : Math.max(90, Math.round(minK + power * (maxK - minK) - (1 - effectiveLeft) * 8));
+    const liveKmh = activeSkill === 'fireball' ? 165 : Math.max(82, Math.round((minK - 8) + power * ((maxK + 3) - (minK - 8)) - (1 - effectiveLeft) * 8));
     const [ax, ay] = at(flat ? FULL * 0.5 : FULL * 0.55);
     say(t > TAP ? `${liveKmh} km/h` : WORDS.kinds[selectedKind] || selectedKind, ax + (flat ? 0 : 0.85 * px), ay - (flat ? 1.15 * px : 0), px, activeSkill === 'fireball' ? RED : INK, flat ? 'center' : 'left');
     if (!noSlip) { const [hx, hy] = at(FULL); say(WORDS.hangs, hx, hy + (flat ? 1.05 : -1) * px, px * .82, RED); }

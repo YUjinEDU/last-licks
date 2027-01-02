@@ -333,10 +333,12 @@ function fly(leaves) {
   const tunnel = thrown.magic ? Math.max(0.62, spec.tunnel ?? 0) : (spec.tunnel ?? 0);
   // When batting, keep the trail neutral (no color-spoiling fork/slider out of the pitcher's hand!).
   const tint = g.top ? (thrown.fireball ? '#ef4444' : thrown.magic ? '#8b5cf6' : (spec.color || null)) : null;
+  const power = thrown.power ?? 0.5;
+  const arcMul = power <= 0.3 ? 1.25 : power >= 0.8 ? 0.85 : 1;
   scene.fly(leaves, cross, to, {
     trail: true,
     high,
-    arc: spec.arc ?? 1,
+    arc: (spec.arc ?? 1) * arcMul,
     bend: apart(thrown),
     curveExp: thrown.magic ? 5.2 : (spec.exp ?? 2.4),
     tunnel,
