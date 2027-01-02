@@ -455,8 +455,8 @@ export function attachPvpWs(httpServer, { auth, store, timers = {}, onMatchFinal
       entry.turnDurationMs = pTimeout;
       entry.turnDeadline = Date.now() + pTimeout;
       entry.turnTimer = setTimeout(() => {
-        const pUid = match.players[pitcherIndex(match)].uid;
-        handlePitch(entry, pUid, { x: 0, y: 0, hold: 0.33, useSkill: false, auto: true });
+        const pObj = match.players[pitcherIndex(match)];
+        handlePitch(entry, pObj.uid, { x: 0, y: 0, hold: 0.33, useSkill: false, auto: true, hand: pObj.pitcherHand, slot: pObj.pitcherSlot });
       }, pTimeout);
     } else if (match.phase === 'batter_swing') {
       entry.turnDurationMs = swingTimeoutMs;

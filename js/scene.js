@@ -183,7 +183,7 @@ export class Scene {
       wy = (Math.cos(u * Math.PI * 2.8 + ph * 1.3) * 20 + Math.sin(u * Math.PI * 5.2 + ph * 0.6) * 8) * env;
     }
     const [rx, ry] = f.releaseOffset ?? [0, 0];
-    const relFade = 1 - u;
+    const relFade = Math.pow(1 - u, 0.68);
     return { xy: [gx + mix(a.xy[0] - pa[0], b.xy[0] - pb[0], u) + rx * relFade + bx * off + wx, gy - up - ry * relFade - by * off - wy], ground, flying: u < 1 };
   }
 

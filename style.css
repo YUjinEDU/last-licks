@@ -24,6 +24,62 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 @media not all and (max-aspect-ratio: 3/4) { #word.say { left: 4vw; width: 42vw; max-width: none; bottom: max(48px, 9vmin); text-align: center; transform-origin: 50% 100%; } }
 #word.say:lang(en) small { font-size: clamp(20px, 4vmin, 40px); }
 #word.good { color: var(--red); } #word.pop { animation: pop .32s cubic-bezier(.2, 1.5, .4, 1); }
+/* Color-coded broadcast callout stamp for strike, ball, whiff, foul, strikeout, walk, out, DP, hit, HR */
+#word[data-call] {
+  left: 50%; right: auto; top: max(180px, 24vh); bottom: auto;
+  max-width: min(88vw, 520px); width: fit-content;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 7px 22px 9px;
+  border: 5px solid var(--ink); border-radius: 18px;
+  background: var(--call-bg, #16233f); color: var(--call-fg, #fff);
+  box-shadow: 0 6px 0 var(--ink), 0 12px 24px rgba(0,0,0,.26);
+  text-align: center;
+  font-size: clamp(28px, 5.2vmin, 48px); line-height: 1.05;
+  -webkit-text-stroke: 0; paint-order: normal;
+  transform: translateX(-50%) skewX(-4deg);
+  transform-origin: 50% 50%;
+  z-index: 12;
+}
+#word[data-call]::before {
+  content: attr(data-call);
+  display: inline-block;
+  padding: 2px 11px; margin-bottom: 2px;
+  border-radius: 999px;
+  background: rgba(0,0,0,.26); color: var(--call-tag, var(--call-fg, #fff));
+  font-size: 13px; line-height: 1.25; letter-spacing: .08em; font-weight: 800; text-transform: uppercase;
+}
+#word[data-call] small {
+  margin-top: 2px;
+  font-size: clamp(14px, 2.3vmin, 19px); line-height: 1.25;
+  -webkit-text-stroke: 0; color: inherit; opacity: .94;
+}
+#word[data-call].pop { animation: callPop .34s cubic-bezier(.18, 1.55, .38, 1) forwards; }
+@keyframes callPop {
+  0% { opacity: 0; transform: translateX(-50%) skewX(-4deg) scale(.52) translateY(14px); }
+  100% { opacity: 1; transform: translateX(-50%) skewX(-4deg) scale(1) translateY(0); }
+}
+#word[data-call="strike"] { --call-bg: #b91c1c; --call-fg: #fff; --call-tag: #fde047; }
+#word[data-call="strike"]::before { content: "S · STRIKE"; }
+#word[data-call="miss"] { --call-bg: #dc2626; --call-fg: #fff; --call-tag: #fef08a; border-color: #450a0a; }
+#word[data-call="miss"]::before { content: "✕ · SWING"; }
+#word[data-call="k"] { --call-bg: #7f1d1d; --call-fg: #fde047; --call-tag: #fff; border-color: #fde047; box-shadow: 0 6px 0 #16233f, 0 0 0 4px #16233f, 0 14px 30px rgba(0,0,0,.36); font-size: clamp(34px, 6.2vmin, 58px); }
+#word[data-call="k"]::before { content: "K · OUT"; background: #bf241b; }
+#word[data-call="ball"] { --call-bg: #f2c14b; --call-fg: #16233f; --call-tag: #16233f; }
+#word[data-call="ball"]::before { content: "B · BALL"; background: rgba(255,255,255,.55); }
+#word[data-call="walk"] { --call-bg: #15803d; --call-fg: #fff; --call-tag: #fde047; }
+#word[data-call="walk"]::before { content: "BB · BASE ON BALLS"; }
+#word[data-call="foul"] { --call-bg: #475569; --call-fg: #fff; --call-tag: #fde047; }
+#word[data-call="foul"]::before { content: "F · FOUL"; }
+#word[data-call="out"] { --call-bg: #1e293b; --call-fg: #fca5a5; --call-tag: #fff; }
+#word[data-call="out"]::before { content: "OUT"; background: #b91c1c; }
+#word[data-call="dp"] { --call-bg: #1e1b4b; --call-fg: #fde047; --call-tag: #fff; border-color: #f87171; }
+#word[data-call="dp"]::before { content: "DP · DOUBLE PLAY"; background: #b91c1c; }
+#word[data-call="hit"] { --call-bg: #0f766e; --call-fg: #fff; --call-tag: #fde047; }
+#word[data-call="hit"]::before { content: "H · HIT"; }
+#word[data-call="homer"] { --call-bg: #f2c14b; --call-fg: #bf241b; --call-tag: #16233f; border-color: #16233f; font-size: clamp(34px, 6.2vmin, 58px); }
+#word[data-call="homer"]::before { content: "HR · HOME RUN"; background: #bf241b; color: #fff; }
+#word[data-call="hragainst"] { --call-bg: #3b0764; --call-fg: #f5d0fe; --call-tag: #f87171; }
+#word[data-call="hragainst"]::before { content: "HR ALLOWED"; }
 @keyframes pop { 0% { transform: scale(.4); } }
 #book { position: fixed; left: 24px; right: 230px; bottom: 16px; font-size: 20px; font-weight: 700; }
 nav { position: fixed; right: 16px; bottom: 12px; } nav :is(button, a) { display: inline-block; min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font-size: 15px; line-height: 44px; text-decoration: underline; text-underline-offset: 4px; } #code { vertical-align: top; } #code svg { height: 44px; vertical-align: top; } .live :is(#lang, #code) { display: none; } .live nav { paint-order: stroke; -webkit-text-stroke: 5px var(--paper); }
@@ -203,6 +259,7 @@ h2 { font-size: clamp(38px, 9vmin, 60px); line-height: 1.1; font-weight: 800; } 
   #cam-btn { right: 12px; top: max(124px, calc(env(safe-area-inset-top) + 116px)); min-height: 40px; padding: 0 12px; font-size: 13px; }
   #pitch-bar { left: 10px; right: 104px; transform: none; max-width: none; bottom: max(62px, calc(env(safe-area-inset-bottom) + 52px)); }
   #emote-bar { bottom: max(156px, calc(env(safe-area-inset-bottom) + 146px)); }
+  #word[data-call] { left: 50%; right: auto; top: max(96px, calc(env(safe-area-inset-top) + 86px)); bottom: auto; max-width: calc(100vw - 24px); padding: 6px 16px 8px; border-width: 4px; font-size: clamp(26px, 7.4vw, 40px); }
   #score { left: max(14px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); font-size: 18px; } #score b { font-size: 46px; } #count { right: max(16px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); } #word { left: 12px; right: 12px; top: max(104px, calc(env(safe-area-inset-top) + 94px)); bottom: auto; max-width: none; text-align: center; transform-origin: 50% 50%; } #word.say small { font-size: clamp(15px, 4.1vw, 20px); } #book { left: max(16px, env(safe-area-inset-left)); bottom: max(116px, calc(env(safe-area-inset-bottom) + 106px)); right: max(16px, env(safe-area-inset-right)); font-size: 17px; }
   .live nav { left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); text-align: center; } .live #sound { display: none; }                 /* between the thumbs, not under one of them */
   #menu { padding: 16px 14px 12px; border-width: 5px; } #how { font-size: 16px; } #tabs:lang(en) button { font-size: 16px; padding: 0 2px; } #teams { grid-template-columns: repeat(3, 1fr); } #teams button { min-height: 50px; } #card { padding: 20px 18px 14px; }

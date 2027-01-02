@@ -165,7 +165,7 @@ function saveRecords(nextRec) {
 }
 
 // ------------------------------------------------------------------ the words on the field
-function word(text, small = '', good = false) { const e = $('word'); old = false; e.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } e.className = good ? 'good' : text ? '' : 'say'; void e.offsetWidth; e.classList.add('pop'); }
+function word(text, small = '', good = false, call = '') { const e = $('word'); old = false; e.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; e.append(s); } e.className = good ? 'good' : text ? '' : 'say'; if (call) e.dataset.call = call; else delete e.dataset.call; void e.offsetWidth; e.classList.add('pop'); }
 function number(id, v, name, up) { const p = $(id), b = p.firstChild; p.hidden = v === null; p.lastChild.textContent = name; p.classList.toggle('now', up); if (b.textContent === String(v)) return; b.textContent = v; b.className = ''; void b.offsetWidth; if (v) b.className = 'up'; }
 function board() {
   const { them, me } = total(g), { outs, strikes, balls, book } = g.half, row = retired(g), left = Math.round(100 * g.left[g.top ? 'me' : 'them']);
@@ -181,7 +181,22 @@ function board() {
 // soon: the cell of a press that came before its time and still lasts. thumb: whether the player has a touch screen. hint: what to say when the last word has been read.
 // Times in a pitch are s from t0, on the clock of clock(). cell: where my next pitch goes, or where my bat is, which can be between the cells. grip: where the thumb was when it came down, and the bat or the cell then. swung: the swing { off, x, y } of whoever bats, null if there is none.
 let g = null, mode = 'menu', scene, t0 = 0, ends = 0, held = 0, shake = -9, later, old = false, hint = '', shot = 1, salt = 0, opened = -9;
-let past = [], lastBotPitch = null, atBatPitches = [], recapKey = '', curBatSide = 'R', want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+let past = [], lastBotPitch = null, atBatPitches = [], recapKey = '', curBatSide = 'R', curPitcherProf = { hand: 'R', slot: 'three' }, want, thrown, swung, cell = { x: 0, y: 0 }, cross = 0, down = 0, finger = null, grip = null, soon = null, thumb = !matchMedia('(hover: hover)').matches, live = false, colours;
+const pitcherPoses = (hand = 'R', slot = 'three', reverse = false) => {
+  const dir = (reverse ? -1 : 1) * (hand === 'L' ? -1 : 1);
+  if (slot === 'over') return {
+    wind: { lean: -dir * 0.14, bend: -dir * 0.14, tall: 1.24, rx: -dir * 0.08, ry: 0.28 },
+    rel: { lean: dir * 0.10, bend: 0.82, tall: 1.12, rx: -dir * 0.06, ry: 0.20 },
+  };
+  if (slot === 'side') return {
+    wind: { lean: -dir * 0.52, bend: -dir * 0.44, tall: 0.82, rx: -dir * 0.36, ry: -0.18 },
+    rel: { lean: -dir * 0.42, bend: -0.32, tall: 0.78, rx: -dir * 0.40, ry: -0.22 },
+  };
+  return {
+    wind: { lean: -dir * 0.30, bend: -dir * 0.26, tall: 1.08, rx: -dir * 0.20, ry: 0.12 },
+    rel: { lean: -dir * 0.14, bend: 0.68, tall: 0.96, rx: -dir * 0.20, ry: 0.0 },
+  };
+};
 const recordRecap = (p) => {
   if (!p) return;
   const loc = place(p);
@@ -311,11 +326,13 @@ function next(t) {
   curBatSide = g.top ? bot.batterSide(g.seen + half.batter) : 'R';
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => half.bases[b - 1]), curBatSide); breathe(); if (before) scene.follow(before, beforeT, same);
   if (g.top) {                                    // I pitch. The cell he waits for is painted, unless he is good enough to hide it.
+    curPitcherProf = { hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' };
     const k = g.seen + half.batter - 1, who = g.mode === 'pitch' ? bot.lineup(k) : bot.batter(g.team, k); want = { ...bot.guess(who, half.strikes, past, rand), who }; mode = 'aim';
     renderPitchBar();
     return say(t, before, want.hides ? tell('blind', 1) || tell('hides', 2) : tell('aim', 2) || g.left.me < .5 && tell('tired', 1) || tell('read', 1) || tell('others', 1) || tell('yellow', 1) || tell(thumb ? 'where' : 'keys', 1));
   }
   cell = { x: 0, y: 0 }; grip = null; const bent = ['slider', 'curve', 'cutter', 'fork', 'knuckle'].includes(lastBotPitch?.kind); thrown = g.mode === 'bat' ? bot.quicker(half.batter, half, rand, lastBotPitch) : bot.throws(g.team, g.left.them, half, rand, lastBotPitch); lastBotPitch = thrown;
+  curPitcherProf = { hand: thrown.hand || 'R', slot: thrown.slot || 'three' };
   if (skillArmed === 'hawk') thrown = viewPitchWithSkill(thrown, 'hawk');
   cross = RELEASE + thrown.travel; mode = 'pitch'; updateSkillBtn();
   windUp(RELEASE); catcher(g.mode === 'bat' ? .15 : .05 + .1 * bot.mark(g.team, 'arm')); fly(RELEASE);          // the catcher gives half of it away, as catchers do; those of the better teams wait longer
@@ -325,7 +342,8 @@ function next(t) {
 function say(t, before, text) { hint = text; t0 = t; if (!text) return; if (!before) word('', text); if (before || !g.top) t0 += .8; }
 const catcher = (t) => scene.players[2].go(t, t + .3, [15 + 9.5 * thrown.x, -19]);
 function windUp(t) {
-  scene.players[1].pose(t - .5, t - .18, { lean: -.34, bend: -.45, tall: 1.12, ry: .12 }).pose(t - .18, t + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(t + .12, t + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+  const { wind, rel } = pitcherPoses(curPitcherProf.hand, curPitcherProf.slot, pitcherView && g?.top);
+  scene.players[1].pose(t - .5, t - .18, wind).pose(t - .18, t + .04, rel, 'in').pose(t + .12, t + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
 }
 function fly(leaves) {
   const c = scene.players[2], home = cross + thrown.travel * .3, { to, high } = over(thrown); ready(scene, cross - .5, cross - .1);
@@ -350,8 +368,10 @@ function fly(leaves) {
   scene.fly(cross, home, c, { trail: false }); take(scene, c, home, SPOTS[1]);
 }
 function hold(s) {
+  curPitcherProf = { hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' };
+  const { wind } = pitcherPoses(curPitcherProf.hand, curPitcherProf.slot, pitcherView && g?.top);
   mode = 'hold'; soon = null; down = s; thrown = cell; catcher(s); word('', tell('hold', 3)); buzz(10);
-  scene.players[1].pose(s, s + bot.FULL, { lean: -.4, bend: -.5, tall: 1.14, ry: .16 }, 'out');
+  scene.players[1].pose(s, s + bot.FULL, wind, 'out');
 }
 function release(s, h) {
   const leaves = s + .14, p = scene.players[1];
@@ -376,7 +396,8 @@ function release(s, h) {
       return;
     }
     skillArmed = null; updateSkillBtn();
-    p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+    const { rel } = pitcherPoses(records.pitcherHand || 'R', records.pitcherSlot || 'three', pitcherView && g?.top);
+    p.pose(s, leaves + .04, rel, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
     pvp.wait = 'swing'; setPvpStatus(pvpLabel(pvp.state, W.pvpWaitSwing));
     mode = 'pvp_wait'; sound.play.whiff(.5);
     return;
@@ -389,11 +410,13 @@ function release(s, h) {
     ? throwWithSkill(thrown, h, g.left.me, activePitchSkill, useKind, rand)
     : bot.thrownAt(thrown, h, g.left.me);
   thrown = { ...thrown, hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' };
+  curPitcherProf = { hand: thrown.hand, slot: thrown.slot };
   if (activePitchSkill) thrown._skill = activePitchSkill;
   if (pitchHealAmount(activePitchSkill) > 0) g = { ...g, left: { ...g.left, me: Math.min(1, g.left.me + pitchHealAmount(activePitchSkill)) } };
   showSpeed(thrown);
   cross = leaves + thrown.travel; $('word').textContent = '';
-  p.pose(s, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
+  const { rel } = pitcherPoses(thrown.hand, thrown.slot, pitcherView && g?.top);
+  p.pose(s, leaves + .04, rel, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 }); fly(leaves);
   swung = bot.swing(want.who, thrown, want, g.half.strikes, past, rand);
   if ((activePitchSkill === 'magic' || activePitchSkill === 'fireball') && swung && !thrown.slip) {
     // Magic & Fireball sharply fool AI batter timing & location
@@ -464,7 +487,8 @@ function settle(s, t) {
       scene.gone = s + .7; sound.play.crack(0);
     }
     else { if (swung) sound.play.whiff(); sound.play.glove(Math.max(0, cross + .15 - s)); }
-    word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul'); if (r.out && field) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
+    const callTag = r.out ? 'k' : { foul: 'foul', ball: 'ball', miss: 'miss', looked: 'strike' }[r.ball.type] || '';
+    word(r.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[r.ball.type], why, r.ball.type === 'ball' ? !field : field && r.ball.type !== 'foul', callTag); if (r.out && field) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
     if (r.out) scene.players.B.pose(s + .2, s + .5, { lean: .25, bend: .5, tall: .9 });
     return board();
   }
@@ -486,7 +510,8 @@ function settle(s, t) {
   const when = r.walk ? .02 : hit && !big ? .35 : big ? .15 : Math.min(ends - .35, (scene.touches.at(-1) - CONTACT) / HASTE);
   later = { at: t0 + when, run() {
     const headline = !hit ? outs > 1 ? W.dp : W.out : !field ? hit : big ? W.HRagainst : W.hit(hit);
-    word(headline, [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good);
+    const callTag = r.walk ? 'walk' : !hit ? (outs > 1 ? 'dp' : 'out') : big ? (field ? 'hragainst' : 'homer') : 'hit';
+    word(headline, [r.short.includes('-') ? r.short : '', why, made ? field ? W.lost(made) : W.scored(made) : ''].filter(Boolean).join(' · '), good, callTag);
     if (good) { setBanner(headline, 2.2, big ? 1.0 : 0.75); hit ? sound.play.cheer(big ? 1 : r.walk ? .2 : .35 + made * .15) : (sound.play.glove(), field && sound.play.cheer(.3)); } else if (!hit) sound.play.glove(); if (made && !field) sound.play.run(Math.min(2, made)); if (made && field) sound.play.over(); board();
   } };
 }
@@ -633,6 +658,8 @@ function startPvpIncomingPitch(st, rawThrown, pitcherSkill = null, turnRemaining
   if (pitcherSkill) showCutIn(pitcherSkill);
   pvp.wait = null;
   cell = { x: 0, y: 0 };
+  setPitcherCam(false);
+  curPitcherProf = { hand: rawThrown.hand || 'R', slot: rawThrown.slot || 'three' };
   thrown = viewPitchWithSkill(rawThrown, skillArmed);
   cross = RELEASE + thrown.travel; t0 = now(); mode = 'pitch';
   word('');
@@ -650,7 +677,6 @@ function startPvpIncomingPitch(st, rawThrown, pitcherSkill = null, turnRemaining
   }
   setPvpStatus(pvpLabel(st, W.pvpYourBat));
   $('emote-bar').hidden = false;
-  setPitcherCam(false);
   updateSkillBtn(); renderPitchBar();
 }
 
@@ -664,11 +690,13 @@ function startPvpPitcherFlight(st, rawThrown, pitcherSkill = null) {
   if (pitcherSkill) showCutIn(pitcherSkill);
   pvp.wait = 'swing'; mode = 'pvp_wait';
   thrown = rawThrown;
+  curPitcherProf = { hand: rawThrown.hand || 'R', slot: rawThrown.slot || 'three' };
   const leaves = 0.22;
   cross = leaves + thrown.travel; t0 = now();
   word('');
   scene = new Scene('live'); setUp(scene, [1, 2, 3].filter((b) => st.half.bases[b - 1])); breathe();
-  scene.players[1].pose(0, leaves + .04, { lean: .3, bend: .95, tall: .92, rx: .05, ry: -.14 }, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
+  const { rel } = pitcherPoses(curPitcherProf.hand, curPitcherProf.slot, pitcherView);
+  scene.players[1].pose(0, leaves + .04, rel, 'in').pose(leaves + .12, leaves + .5, { lean: 0, bend: 0, tall: .94, rx: 0, ry: 0 });
   catcher(0.05); fly(leaves);
   setPvpStatus(pvpLabel(st, W.pvpWaitSwing));
   $('emote-bar').hidden = false;
@@ -897,7 +925,8 @@ pvpClient.onPvpMessage((msg) => {
       const good = wasPitching ? !hit && !runsDelta : !!hit || runsDelta > 0;
       const headline = !hit ? (ev.play.outs.length > 1 ? W.dp : W.out) : (!wasPitching ? hit : big ? W.HRagainst : W.hit(hit));
       const sub = runsDelta ? (wasPitching ? W.lost(runsDelta) : W.scored(runsDelta)) : '';
-      word(headline, sub, good);
+      const callTag = ev.walk ? 'walk' : !hit ? (ev.play.outs.length > 1 ? 'dp' : 'out') : big ? (wasPitching ? 'hragainst' : 'homer') : 'hit';
+      word(headline, sub, good, callTag);
       if (ev.walk) sound.play.glove();
       else if (big) { sound.play.crack(1); sound.play.cheer(1); }
       else if (hit) { sound.play.crack(.7); if (good) sound.play.cheer(.4); }
@@ -927,7 +956,8 @@ pvpClient.onPvpMessage((msg) => {
         if (wasPitching) { sound.play.cheer(.35); setBanner(W.k, 2.0, 0.7); }
       }
       const good = ev.ball?.type === 'ball' ? !wasPitching : (wasPitching && ev.ball?.type !== 'foul');
-      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', good);
+      const callTag = ev.out ? 'k' : { foul: 'foul', ball: 'ball', miss: 'miss', looked: 'strike' }[ev.ball?.type] || '';
+      word(ev.out ? W.k : { foul: W.foul, ball: W.ball, miss: W.miss, looked: W.strike }[ev.ball?.type] || '', '', good, callTag);
     }
     updateSkillBtn();
   } else if (msg.type === 'pvp_emote' && pvp) {
@@ -1029,6 +1059,7 @@ function frame() {
   s = clock(t); const to = mode === 'menu' || mode === 'play' && s > 0 ? 1 : 0; shot += clamp(to - shot, -dt / .35, dt / .3); look(calm ? to : eased());
   const at = !live ? s : CONTACT + (s < 0 ? (held > 0 ? s * (g?.top ? 0 : .14 / held) : 0) : s * HASTE);
   const scoreNow = g ? total(g) : { them: 0, me: 0 };
+  const activeProf = g?.top ? { hand: records.pitcherHand || 'R', slot: records.pitcherSlot || 'three' } : curPitcherProf;
   const stadiumInfo = {
     time: t, dt, cheer, calm,
     pvp: !!pvp,
@@ -1043,6 +1074,9 @@ function frame() {
     strikes: g?.half?.strikes ?? 0,
     outs: g?.half?.outs ?? 0,
     pitcherLeft: g ? g.left[g.top ? 'me' : 'them'] : 1,
+    pitcherHand: activeProf.hand,
+    pitcherSlot: activeProf.slot,
+    showForm: !!g && !['menu', 'play', 'break'].includes(mode),
     banner: t < bannerUntil ? bannerText : '',
   };
   draw(scene.frame(at, live ? Math.max(CONTACT, at) : at), calm ? 0 : clamp(.35 - (t - shake)) * (t > shake), plate(s), stadiumInfo);
